@@ -82,6 +82,7 @@ details{margin-top:10px;border-radius:22px;background:var(--s1);overflow:hidden}
 .pk{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;width:100%;text-align:left;padding:8px 0;border-top:1px solid var(--line)}.pk b{display:block;font-weight:650;line-height:1.25}h3+.pk{border:0}#pl h3{margin:18px 0 4px;font-size:15px;color:var(--mut);font-weight:600}
 .tip{margin-top:14px;padding:12px 14px;border-radius:14px;background:var(--s2);font-size:14px}
 .lnk{flex:none;color:var(--ink);font-weight:600;padding:0 4px}
+.rest.z>div{background:var(--red)}.rest.z .tm small{color:#fff}
 </style>
 <main id="app"></main>
 <div id="over"></div>
@@ -193,7 +194,7 @@ plan(){
 set(){
   const own=Object.keys(S.rest||{}).filter(k=>k[0]!='*').length,sw=(t,x,on,a)=>`<button class="opt" role="switch" aria-checked="${on}" data-a="${a}"><span>${t}<span class="sm mut">${x}</span></span><span class="wx"></span></button>`;
   return`<div class="row"><button class="gear" style="margin:0 0 0 -12px" data-a="tab" data-v="home" aria-label="Zurück"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h1>Einstellungen</h1></div>
-  <section><h2>Training</h2><div class="grp num">${opt('Satzpause','Für alle Übungen ohne eigene Pause',ms(rest('*')*1e3),'sr','*')}${opt('Aufwärm&shy;pause','Nach dem Aufwärmsatz',ms(rest('*wu')*1e3),'sr','*wu')}${opt('Sätze','Für neue Übungen, sonst im Plan',S.sets||3,'ss','')}${sw('Ton nach der Pause','Nur bei geöffneter App',!S.mute,'mute')}${own?`<button class="opt" data-a="rclr"><span>${sure=='rclr'?'Wirklich zurücksetzen?':'Eigene Pausen zurücksetzen'}<span class="sm mut">${own} ${own==1?'Übung hat':'Übungen haben'} eine eigene Pause</span></span></button>`:''}</div></section>
+  <section><h2>Training</h2><div class="grp num">${opt('Satzpause','Für alle Übungen ohne eigene Pause',ms(rest('*')*1e3),'sr','*')}${opt('Aufwärm&shy;pause','Nach dem Aufwärmsatz',ms(rest('*wu')*1e3),'sr','*wu')}${opt('Sätze','Für neue Übungen, sonst im Plan',S.sets||3,'ss','')}${sw('Ton nach der Pause','Auch zu jeder EMOM-Runde',!S.mute,'mute')}${S.mute?'':sw('Ton auch bei stummem oder gesperrtem iPhone','Hält deine Musik an, solange die Pause läuft',!!S.loud,'loud')+`<button class="opt" data-a="ring"><span>Ton testen</span></button>`}${own?`<button class="opt" data-a="rclr"><span>${sure=='rclr'?'Wirklich zurücksetzen?':'Eigene Pausen zurücksetzen'}<span class="sm mut">${own} ${own==1?'Übung hat':'Übungen haben'} eine eigene Pause</span></span></button>`:''}</div></section>
   <section><h2>Übungen</h2><div class="grp"><button class="opt" data-a="tab" data-v="plan"><span>Trainingstage und Übungen<span class="sm mut">Tauschen, hinzufügen, Sätze und Pause pro Übung</span></span>${ARR}</button></div></section>
   <section><h2>Plan von Claude</h2><div class="grp">${S.pc?`<div class="opt"><span>Verbunden<span class="sm mut">Neue Fassungen kommen von selbst. Was du hier geändert hast, bleibt erhalten.</span></span></div><button class="opt" data-a="pcut"><span>${sure=='pcut'?'Wirklich trennen?':'Verbindung trennen'}</span></button>`:`<button class="opt" data-a="pcode"><span>Code eingeben<span class="sm mut">Danach kommt dein Plan von selbst</span></span>${ARR}</button>`}<button class="opt" data-a="ptext"><span>Plan als Text einfügen</span>${ARR}</button>${S.alt?`<button class="opt" data-a="palt"><span>${sure=='palt'?'Wirklich zurückwechseln?':'Vorherigen Plan zurückholen'}</span></button>`:''}</div></section>
   <section><h2>Google Sheet</h2><p class="sm mut" style="margin-bottom:10px">${S.url?'Verbunden. Neue Trainings werden gesendet, sobald du die App mit Internet öffnest.':'Noch nicht verbunden. Deine Trainings liegen nur auf diesem Gerät.'}</p>${S.url?`<div class="grp"><button class="opt" data-a="now"><span>Jetzt senden</span></button><button class="opt" data-a="cut"><span>${sure=='cut'?'Wirklich trennen?':'Verbindung trennen'}</span></button></div>`:'<div class="row"><input id="su" type="url" placeholder="Link einfügen" aria-label="Link zum Google Sheet" autocapitalize="off"><button class="lnk" data-a="join">Verbinden</button></div>'}<p class="sm" id="ms" role="status" style="margin-top:8px">${esc(msg)}</p></section>
@@ -235,15 +236,43 @@ function chart(){
 const ms=t=>{t=Math.max(0,Math.floor(t/1000));return Math.floor(t/60)+':'+String(t%60).padStart(2,'0')};
 function tick(){
   const A=S.act,c=$('#clock');if(!A)return;emTick();
-  if(A.rest){const over=(Date.now()-A.rest.s)/1000-A.rest.d;if(over<0)delete A.rest.b;else if(!A.rest.b){A.rest.b=1;save();if(over<4&&!document.hidden)beep();awake()}}
+  if(A.rest){const over=(Date.now()-A.rest.s)/1000-A.rest.d;if(over<0)delete A.rest.b;else if(!A.rest.b&&!document.hidden){A.rest.b=1;save();if(over<60&&!covered())beep();awake()}}
   if(c)c.textContent=ms(Date.now()-A.t);
-  const t=$('#rt');if(!t||!A.rest)return;const g=(Date.now()-A.rest.s)/1000,left=Math.ceil(A.rest.d-g);t.textContent=left>0?ms(left*1000):'Los';$('#rl').textContent=left>0?'Pause':'Pause vorbei seit '+ms(-left*1000);$('#rb').style.width=Math.min(100,g/A.rest.d*100)+'%'
+  const t=$('#rt');if(!t||!A.rest)return;const g=(Date.now()-A.rest.s)/1000,left=Math.ceil(A.rest.d-g);t.textContent=left>0?ms(left*1000):'Los';$('#rl').textContent=left>0?'Pause':'Pause vorbei seit '+ms(-left*1000);$('.rest').classList.toggle('z',left<=0);$('#rb').style.width=Math.min(100,g/A.rest.d*100)+'%'
 }
 setInterval(()=>{tick();autoEnd()},500);
-// Ton am Ende der Pause. iOS erlaubt Ton erst nach einem Tippen, deshalb arm() bei jedem Tippen im Training. "ambient" lässt Musik weiterlaufen
-let ac=null,lock=null;
-function arm(){if(S.mute)return;try{if(navigator.audioSession)navigator.audioSession.type='ambient';ac??=new(window.AudioContext||window.webkitAudioContext)();if(ac.state!='running')ac.resume()?.catch(()=>{})}catch(e){}}
-function beep(){if(S.mute||ac?.state!='running')return;[[880,0],[880,.22],[1320,.44]].forEach(([f,t])=>{const o=ac.createOscillator(),g=ac.createGain(),s=ac.currentTime+t;o.type='triangle';o.frequency.value=f;g.gain.setValueAtTime(0,s);g.gain.linearRampToValueAtTime(.9,s+.01);g.gain.exponentialRampToValueAtTime(.001,s+.2);o.connect(g).connect(ac.destination);o.start(s);o.stop(s+.21)})}
+// Ton am Ende der Pause und zu jeder EMOM-Runde. iOS erlaubt Ton erst nach einem Tippen, deshalb arm() bei jedem Tippen im Training.
+// "ambient" lässt Musik weiterlaufen, dafür schweigt der Ton bei stummem oder gesperrtem iPhone. Mit S.loud ("playback") kommt er immer, hält aber die Musik an
+let ac=null,lock=null,stall=0,clockAt=-1,bell=null,track=null;
+const TONES=[[880,0,.2],[880,.22,.2],[1320,.44,.5]],kindOf=t=>{try{if(navigator.audioSession)navigator.audioSession.type=t}catch(e){}};
+// WAV (8 kHz, 8 Bit) mit Stille und dem Ton an den genannten Sekunden. Läuft als eine Aufnahme, also auch weiter, wenn iOS die App anhält
+function wav(at){
+  const f=8000,len=Math.ceil((Math.max(...at)+1.2)*f),b=new Uint8Array(44+len).fill(128),v=new DataView(b.buffer),t=(o,x)=>[...x].forEach((c,i)=>b[o+i]=c.charCodeAt(0));
+  t(0,'RIFF');v.setUint32(4,36+len,true);t(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,f,true);v.setUint32(28,f,true);v.setUint16(32,1,true);v.setUint16(34,8,true);t(36,'data');v.setUint32(40,len,true);
+  at.forEach(a=>TONES.forEach(([h,o,d])=>{const s0=Math.round((a+o)*f);for(let i=0;i<d*f;i++){const q=i/f;b[44+s0+i]=128+Math.round(115*Math.min(1,q/.01)*Math.exp(-3*q/d)*Math.sin(2*Math.PI*h*q))}}));
+  return URL.createObjectURL(new Blob([b],{type:'audio/wav'}))}
+function arm(){
+  if(S.mute)return;if(!track||track.end)kindOf('ambient');
+  try{if(ac?.state=='closed')ac=null;ac??=new(window.AudioContext||window.webkitAudioContext)();
+    // Nach Sperren oder App-Wechsel meldet iOS manchmal "running", obwohl die Uhr steht und nichts klingt. Anhalten und Fortsetzen weckt den Ton
+    if(ac.state!='running')ac.resume()?.catch(()=>{});else if(stall>1){stall=0;ac.suspend().then(()=>ac.resume()).catch(()=>{})}}catch(e){}
+  if(!bell){const b=bell=new Audio(wav([0]));b.muted=true;b.play().then(()=>{b.pause();b.currentTime=0;b.muted=false}).catch(()=>{bell=null})}}
+function beep(){
+  if(S.mute)return;
+  if(ac?.state=='running'&&stall<2)return TONES.forEach(([f,t,d])=>{const o=ac.createOscillator(),g=ac.createGain(),s=ac.currentTime+t;o.type='triangle';o.frequency.value=f;g.gain.setValueAtTime(0,s);g.gain.linearRampToValueAtTime(.95,s+.01);g.gain.exponentialRampToValueAtTime(.001,s+d);o.connect(g).connect(ac.destination);o.start(s);o.stop(s+d+.01)});
+  if(bell){bell.muted=false;bell.currentTime=0;bell.play().catch(()=>{})}ac?.resume?.()?.catch(()=>{})}
+setInterval(()=>{if(document.hidden||ac?.state!='running')return;stall=ac.currentTime==clockAt?stall+1:0;clockAt=ac.currentTime},500);
+// Ton immer: Beim Tippen startet eine Aufnahme aus Stille, die genau am Ende der Pause klingt
+const covered=()=>!!track&&!track.bad&&track.key==trackKey(true);
+function trackKey(any){const A=S.act;return!S.loud||S.mute||!A?'':A.em&&emEx()?`e${A.em.s},${emEx().rows.length}`:A.rest&&(any||!A.rest.b)?`r${A.rest.s},${A.rest.d}`:''}
+function follow(){
+  const k=trackKey(),A=S.act;if(k?track?.key==k&&!track.bad:!track||track.end)return;
+  if(track){track.el.onpause=null;track.el.pause();URL.revokeObjectURL(track.el.src);track=null;kindOf('ambient')}
+  if(!k)return;const now=(Date.now()-(A.em||A.rest).s)/1000,at=(A.em?emEx().rows.map((_,i)=>(i+1)*60):[A.rest.d]).map(t=>t-now).filter(t=>t>.3);if(!at.length)return;
+  kindOf('playback');const el=new Audio(wav(at)),me=track={key:k,el};
+  const off=()=>{if(track==me)kindOf('ambient')};el.onended=()=>{me.end=1;off()};el.onpause=()=>{if(!el.ended)me.bad=1};
+  try{if('mediaSession'in navigator)navigator.mediaSession.metadata=new MediaMetadata({title:A.em?'EMOM':'Pause',artist:'Gym Log'})}catch(e){}
+  el.play().catch(()=>{me.bad=1;off()})}
 // Während der Pause bleibt der Bildschirm an, sonst käme kein Ton
 async function awake(){
   const want=()=>(!!S.act?.em||(!!S.act?.rest&&!S.act.rest.b&&!S.mute))&&!document.hidden;
@@ -330,7 +359,7 @@ const emEx=()=>S.act?.em&&S.act.ex.find(e=>e.n==S.act.em.n),emRound=()=>Math.min
 function emEnd(all){const A=S.act,e=emEx();if(all)e?.rows.forEach(x=>x.ok=1);delete A.em;if(all)next();awake()}
 function emTick(){
   const A=S.act;if(!A?.em)return;const e=emEx();if(!e||!e.rows.length)return delete A.em;
-  const t=(Date.now()-A.em.s)/1000,k=Math.floor(t/60),neu=k>(A.em.k||0);if(neu){A.em.k=k;A.l=A.u=A.em.s+Math.min(k,e.rows.length)*6e4;e.rows.slice(0,k).forEach(x=>x.ok=1);if(t%60<4&&!document.hidden)beep();if(k>=e.rows.length)emEnd(1);save();if(tab=='work'&&!$('#over').innerHTML){read();draw(1)}return}
+  const t=(Date.now()-A.em.s)/1000,k=Math.floor(t/60),neu=k>(A.em.k||0);if(neu){A.em.k=k;A.l=A.u=A.em.s+Math.min(k,e.rows.length)*6e4;e.rows.slice(0,k).forEach(x=>x.ok=1);if(t%60<10&&!document.hidden&&!covered())beep();if(k>=e.rows.length)emEnd(1);save();if(tab=='work'&&!$('#over').innerHTML){read();draw(1)}return}
   const c=$('#ec');if(c)c.textContent=ms(Math.ceil(60-t%60)*1e3)}
 function card(A,e,i){
   const on=i==A.i,done=e.rows.filter(x=>x.ok).length,n=e.rows.length,l=last(e.n),lw=last(e.n,1);let a=0,b=0;
@@ -492,6 +521,8 @@ same(){read();const A=S.act;A.ex[A.i].rows.forEach(x=>{if(x.up&&!x.ok){const[w,r
 goal(v){exSel=v;goalSheet()},
 gr(v){const g=goal(exSel);(S.z??={})[exSel]={r:Math.min(50,Math.max(1,g.r+ +v)),i:g.i};S.pd=1;save();goalSheet()},
 gi(v){const g=goal(exSel),L=[.5,1,1.25,2,2.5,4,5,10],k=L.indexOf(g.i);(S.z??={})[exSel]={r:g.r,i:L[Math.min(L.length-1,Math.max(0,k+ +v))]};S.pd=1;save();goalSheet()},
+loud(){S.loud=!S.loud;if(!S.loud)kindOf('ambient');draw(1)},
+ring(){S.mute=false;arm();if(!S.loud)return setTimeout(beep,200);if(track&&!track.end)return;kindOf('playback');const el=new Audio(wav([.2]));el.onended=()=>kindOf('ambient');el.play().catch(()=>{})},
 mute(){read();S.mute=!S.mute;if(!S.mute){arm();setTimeout(beep,150)}draw(1)},
 adds(v){read();const A=S.act,e=A.ex[A.i],wu=v=='1',l=kind(e,wu),p=l[l.length-1],x={w:p?p.w:e.bw?0:null,r:p?p.r:null,...(p?sides(e,p):{}),...(wu?{wu:1}:{})},k=wu?l.length:e.rows.length;e.rows.splice(k,0,x);A.k=k;draw(1)},
 dels(){const A=S.act;A.ex[A.i].rows.splice(A.k,1);A.k=A.ex[A.i].rows.findIndex(x=>!x.ok);draw(1)},
@@ -526,14 +557,15 @@ async join(){const u=$('#su').value.trim();if(!SHEET.test(u)&&!/^http:\/\/localh
 async exp(){const f=new File([JSON.stringify({plans:S.plans,sessions:S.sessions,z:S.z,rest:S.rest,sets:S.sets,pics:PICS})],'gym-log-backup.json',{type:'application/json'});if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]})}catch(e){}}else{const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click()}}
 };
 // Ein schon offenes Fenster wird neu gezeichnet, ohne noch einmal hochzufahren (Klasse on)
-document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b){if(S.act){arm();S.act.u=Date.now()}$('#over').classList.toggle('on',!!$('#over').innerHTML);DO[b.dataset.a](b.dataset.v);awake();if(/^(wu|up|delx|newp|delp|xs|xb|xr|xu)$/.test(b.dataset.a)){S.pd=1;save()}}});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b){if(S.act){arm();S.act.u=Date.now()}$('#over').classList.toggle('on',!!$('#over').innerHTML);DO[b.dataset.a](b.dataset.v);awake();follow();if(/^(wu|up|delx|newp|delp|xs|xb|xr|xu)$/.test(b.dataset.a)){S.pd=1;save()}}});
 document.addEventListener('focusin',e=>{if(/^i[wr]2?$/.test(e.target.id))e.target.select()});
 document.addEventListener('input',e=>{if(e.target.id=='ps')pickList();if(/^i[wr]2?$/.test(e.target.id)){S.act.u=Date.now();read();fit();save()}});
 document.addEventListener('keydown',e=>{if(e.key!='Enter')return;const id=e.target.id;if(id=='ps')$('#pl .pk')?.click();else if(id=='np')DO.newp();else if(/^i[wr]2?$/.test(id))e.target.blur()});
 let lastW=innerWidth;addEventListener('resize',()=>{if(innerWidth!=lastW){lastW=innerWidth;chart()}});
 document.addEventListener('change',async e=>{if(e.target.id!='own'||!e.target.files[0])return;const n=exSel;try{await setPic(n,await shrink(e.target.files[0]));draw(1);if($('.sheet')&&exSel==n)detail()}catch(x){toast('Bild nicht gespeichert','Versuche es mit einem anderen Bild')}});
 document.addEventListener('change',async e=>{if(e.target.id!='imp')return;try{const j=JSON.parse(await e.target.files[0].text());if(!Array.isArray(j.sessions)||!Array.isArray(j.plans))throw 0;const have=new Set(S.sessions.map(s=>s.id)),neu=j.sessions.filter(s=>!have.has(s.id));if(!S.sessions.length)S.plans=j.plans;S.z={...j.z,...S.z};S.rest={...j.rest,...S.rest};S.sets??=j.sets;S.sessions.push(...neu.map(({up,...s})=>s));S.pd=1;for(const[n,d]of Object.entries(j.pics||{}))if(okPic(d)&&!PICS[n])try{await setPic(n,d)}catch(x){}msg=neu.length+' Trainings geladen.'}catch(x){msg='Diese Datei ist kein Gym-Log-Backup.'}draw(1);sync()});
-addEventListener('online',()=>{sync();newPlan()});document.addEventListener('visibilitychange',()=>{awake();if(!document.hidden){sync();newPlan()}});
+addEventListener('online',()=>{sync();newPlan()});document.addEventListener('touchend',()=>{if(S.act&&(stall>1||(ac&&ac.state!='running')))arm()});
+document.addEventListener('visibilitychange',()=>{awake();if(!document.hidden){if(ac&&ac.state!='running')ac.resume()?.catch(()=>{});stall=0;if(track?.bad)follow();sync();newPlan()}});
 if(S.act)tab='work';draw();addLate();addFix();sync();newPlan();loadPics().then(()=>{if(Object.keys(PICS).length&&!$('#over').innerHTML)draw(1)}).catch(()=>{});
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{ready=true;status()}).catch(()=>{});
 navigator.storage?.persist?.().catch(()=>{});
