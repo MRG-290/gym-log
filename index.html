@@ -106,13 +106,19 @@ const open_=()=>S.sessions.filter(s=>!s.up&&!s.demo).length+S.del.length;
 function status(){const t=document.querySelector('#st');if(!t)return;const n=open_();t.textContent=full?'Speichern fehlgeschlagen':busy?'Wird gesendet':!S.url?(ready?'Offline bereit':'Wird vorbereitet'):n?n+(bad?' offen, Senden fehlgeschlagen':' noch nicht gesendet'):'Alles gesichert'}
 async function call(o){const r=await fetch(S.url,{method:'POST',body:JSON.stringify(o)}),j=await r.json();if(!j.ok)throw Error(j.error||'Fehler');return j}
 async function sync(){
-  if(!S.url||busy||!navigator.onLine)return;const up=S.sessions.filter(s=>!s.up&&!s.demo),del=[...S.del],pl=JSON.stringify(S.plans);if(!up.length&&!del.length&&!S.pd)return;
-  busy=true;status();try{await call({a:'save',up,del,plans:S.plans,z:S.z||{}});up.forEach(s=>s.up=1);S.del=S.del.filter(i=>!del.includes(i));if(JSON.stringify(S.plans)==pl)S.pd=0;bad=false}catch(e){bad=true}busy=false;save()
+  if(!S.url||busy||!navigator.onLine)return;const up=S.sessions.filter(s=>!s.up&&!s.demo),del=[...S.del],pl=JSON.stringify(S.plans),was=up.map(s=>JSON.stringify(s));if(!up.length&&!del.length&&!S.pd)return;
+  busy=true;status();try{await call({a:'save',up,del,plans:S.plans,z:S.z||{}});up.forEach((s,i)=>{if(JSON.stringify(s)==was[i])s.up=1});S.del=S.del.filter(i=>!del.includes(i));if(JSON.stringify(S.plans)==pl)S.pd=0;bad=false;if(S.sessions.some(s=>!s.up&&!s.demo))setTimeout(sync,1000)}catch(e){bad=true}busy=false;save()
 }
 async function pull(){const j=await call({a:'load'}),have=new Set([...S.sessions.map(s=>s.id),...S.del]),neu=j.sessions.filter(s=>!have.has(s.id));if(!S.sessions.length&&j.plans&&!S.pc)S.plans=j.plans;S.z={...j.z,...S.z};S.sessions.push(...neu.map(s=>({...s,up:1})));return neu.length}
+const globalMet=()=>met;
 let tab='home',pick=null,exSel=null,met='w',feel=0,sure=null,tapped=0;
 // Aufwärmsätze (wu) zählen nicht für Rekorde, Kurven und Vergleichswerte
 const of=(sets,wu)=>sets.filter(x=>!!x.wu==!!wu),hist=(n,wu)=>S.sessions.filter(s=>s.ex.some(e=>e.n==n&&of(e.sets,wu).length)).sort((a,b)=>a.d-b.d).map(s=>{const e=s.ex.find(e=>e.n==n);return{d:s.d,...e,sets:of(e.sets,wu)}}),last=(n,wu)=>hist(n,wu).pop()?.sets||[];
+// EMOM (jede Minute eine Runde): Der Name beginnt mit "EMOM ", jede Runde ist ein Satz
+const isEm=n=>/^EMOM /.test(n);
+// Einseitige Übungen: li und re sind die Wiederholungen je Seite, r ist die schwächere Seite und zählt für Ziele und Rekorde
+const uni=e=>!isEm(e.n)&&!e.u&&(e.uni??/seitheb|bayesian/i.test(e.n)),sides=(e,x)=>uni(e)&&x.r?{li:x.li??x.r,re:x.re??x.r}:{},rr=x=>x.li&&x.re?`L${x.li} R${x.re}`:x.r;
+const same_=l=>l.every(x=>x.r==l[0].r&&x.w==l[0].w),emo=l=>`${l.length} ${l.length==1?'Runde':'Runden'}${same_(l)?` × ${l[0].r}`:': '+l.map(x=>x.r).join(', ')}${same_(l)&&l[0].w>0?`, +${kg(l[0].w)} kg`:''}`,sum=l=>l.reduce((a,x)=>a+x.r,0);
 const warm=p=>p.wu!==false; // Aufwärmen gibt es einmal pro Einheit, vor der ersten Übung
 const top=sets=>sets.reduce((a,b)=>b.w>a.w||(b.w==a.w&&b.r>a.r)?b:a);
 const names=()=>[...new Set([...S.plans.flatMap(p=>p.ex.map(e=>e.n)),...S.sessions.flatMap(s=>s.ex.map(e=>e.n))])];
@@ -153,7 +159,7 @@ async function shrink(f){
 const CUP='<svg class="cup" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8v6a4 4 0 0 1-8 0zM8 6H4c0 4 2 5 4 5M16 6h4c0 4-2 5-4 5M12 14v4M8 20h8"/></svg>',MIN='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg>',PLU='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12"/></svg>';
 const CK='<svg class="ck1" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l5 5L19 7"/></svg>';
 // Rekorde pro Training: Übungen, deren bester Satz alles davor übertrifft
-const records=()=>{const seen={},out={};[...S.sessions].sort((a,b)=>a.d-b.d).forEach(s=>{out[s.id]=0;s.ex.forEach(e=>{const l=of(e.sets);if(!l.length)return;const t=top(l),b=seen[e.n];if(b&&(t.w>b.w||(t.w==b.w&&t.r>b.r)))out[s.id]++;if(!b||top([b,t])===t)seen[e.n]=t})});return out};
+const records=()=>{const seen={},out={};[...S.sessions].sort((a,b)=>a.d-b.d).forEach(s=>{out[s.id]=0;s.ex.forEach(e=>{const l=of(e.sets);if(!l.length||isEm(e.n))return;const t=top(l),b=seen[e.n];if(b&&(t.w>b.w||(t.w==b.w&&t.r>b.r)))out[s.id]++;if(!b||top([b,t])===t)seen[e.n]=t})});return out};
 const V={
 home(){
   const i=pick??nextPlan(),p=S.plans[i],now=new Date(),mo=new Date();mo.setDate(now.getDate()-(now.getDay()+6)%7);const done=new Set(S.sessions.map(s=>day(s.d)));
@@ -175,7 +181,7 @@ log(){
   const L=[...S.sessions].sort((a,b)=>b.d-a.d),R=records(),mk=d=>new Date(d).toLocaleDateString('de-DE',{month:'long',year:'numeric'}),now=mk(Date.now()),M=L.filter(s=>mk(s.d)==now),h=M.reduce((a,s)=>a+(s.min||0),0)/60,rc=M.reduce((a,s)=>a+R[s.id],0);let m='';
   return`<h1>Verlauf</h1>${L.length?`<div class="sum num"><div><b>${M.length}</b><span>${M.length==1?'Training':'Trainings'}</span></div><div><b>${h.toFixed(1).replace('.',',')}</b><span>Stunden</span></div><div><b>${rc}</b><span>${rc==1?'Rekord':'Rekorde'}</span></div></div><p class="mut sm" style="margin-top:8px">Im ${now}, insgesamt ${L.length} ${L.length==1?'Training':'Trainings'}</p>`:'<p style="margin-top:14px">Noch leer. Starte dein erstes Training.</p>'}${L.map(s=>{
     const k=mk(s.d),n=s.ex.reduce((a,e)=>a+of(e.sets).length,0),r=R[s.id],d=new Date(s.d),H=k!=m?`<h2 class="mon">${k}</h2>`:'';m=k;
-    return H+`<details><summary><span class="dt">${d.toLocaleDateString('de-DE',{weekday:'short'})}<b class="num">${d.getDate()}</b></span><span class="lh"><h2>${esc(s.p)}</h2><span class="meta num"><span>${s.min} Min.</span><span>${n} ${n==1?'Satz':'Sätze'}</span>${r?`<span class="rec">${CUP}${r} ${r==1?'Rekord':'Rekorde'}</span>`:''}</span>${s.feel?`<span class="mood" role="img" aria-label="Gefühl ${s.feel} von 5, ${FEEL[s.feel]}">${[1,2,3,4,5].map(q=>`<i class="${q<=s.feel?'f':''}"></i>`).join('')}<span>${FEEL[s.feel]}</span></span>`:''}</span><span class="ics">${s.ex.slice(0,5).map(e=>icon(e.n,1)).join('')}${ARR}</span></summary><div class="num">${s.ex.map(e=>`<div class="le">${icon(e.n,1)}<div><button class="nm" data-a="ex" data-v="${esc(e.n)}">${esc(e.n)}</button><div class="ss">${e.sets.map(x=>`<span class="${x.wu?'w':''}">${x.wu?'Aufw. ':''}${kg(x.w)} × ${x.r}</span>`).join('')}</div></div></div>`).join('')}${s.note?`<p style="margin:8px 0">Notiz: ${esc(s.note)}</p>`:''}<button class="lnk sm" data-a="delw" data-v="${s.id}">${sure==s.id?'Wirklich löschen?':'Training löschen'}</button></div></details>`}).join('')}`},
+    return H+`<details><summary><span class="dt">${d.toLocaleDateString('de-DE',{weekday:'short'})}<b class="num">${d.getDate()}</b></span><span class="lh"><h2>${esc(s.p)}</h2><span class="meta num"><span>${s.min} Min.</span><span>${n} ${n==1?'Satz':'Sätze'}</span>${r?`<span class="rec">${CUP}${r} ${r==1?'Rekord':'Rekorde'}</span>`:''}</span>${s.feel?`<span class="mood" role="img" aria-label="Gefühl ${s.feel} von 5, ${FEEL[s.feel]}">${[1,2,3,4,5].map(q=>`<i class="${q<=s.feel?'f':''}"></i>`).join('')}<span>${FEEL[s.feel]}</span></span>`:''}</span><span class="ics">${s.ex.slice(0,5).map(e=>icon(e.n,1)).join('')}${ARR}</span></summary><div class="num">${s.ex.map(e=>`<div class="le">${icon(e.n,1)}<div><button class="nm" data-a="ex" data-v="${esc(e.n)}">${esc(e.n)}</button><div class="ss">${isEm(e.n)?`<span>${emo(e.sets)}</span><span>${Math.max(1,e.sets.length-1)} Min.</span>`:e.sets.map(x=>`<span class="${x.wu?'w':''}">${x.wu?'Aufw. ':''}${kg(x.w)} × ${rr(x)}</span>`).join('')}</div></div></div>`).join('')}${s.note?`<p style="margin:8px 0">Notiz: ${esc(s.note)}</p>`:''}<button class="lnk sm" data-a="delw" data-v="${s.id}">${sure==s.id?'Wirklich löschen?':'Training löschen'}</button></div></details>`}).join('')}`},
 prog(){
   const inPlan=new Set(S.plans.flatMap(p=>p.ex.map(e=>e.n))),rest=names().filter(n=>!inPlan.has(n)),sec=(t,l)=>l.length?`<section><h2>${esc(t)}</h2>${l.map(line).join('')}</section>`:'';
   return`<h1>Fortschritt</h1><p class="mut" style="margin-top:6px">Tippe auf eine Übung, um die Grafik zu sehen</p>${S.plans.map(p=>sec(p.n,p.ex.map(e=>e.n))).join('')}${sec('Weitere Übungen',rest)}`},
@@ -197,18 +203,20 @@ const opt=(t,x,v,a,k)=>{const q=k===''?'':k+',';return`<div class="opt"><span>${
 // Pause in Sekunden: eigene Pause der Übung, sonst der Wert aus den Einstellungen
 const rest=k=>S.rest?.[k]||(k=='*wu'?60:S.rest?.['*']||120);
 const nsets=e=>build({...e,wu:false}).length;
-const info=e=>{const n=nsets(e);return`${n} ${n==1?'Satz':'Sätze'}, Pause ${ms(rest(e.n)*1e3)}${e.h?', '+esc(e.h):''}`};
+const info=e=>{const n=nsets(e);if(isEm(e.n))return`${n} ${n==1?'Runde':'Runden'}, ${build(e)[0]?.r||'–'} pro Minute`;return`${n} ${n==1?'Satz':'Sätze'}, Pause ${ms(rest(e.n)*1e3)}${e.h?', '+esc(e.h):''}`};
 const ARR='<svg class="arr" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
 const diff=(a,b)=>{const x=b.w-a.w,y=b.r-a.r;return x?(x>0?'+':'−')+kg(Math.abs(x))+' kg':y?(y>0?'+':'−')+Math.abs(y)+' Wdh.':''};
-function line(n){const pe=S.plans.flatMap(p=>p.ex).find(e=>e.n==n),nx=pe?most(raise(pe)):0,h=hist(n),b=h.length&&top(h[h.length-1].sets),d=h.length>1?diff(top(h[0].sets),b):'';
+function line(n){
+  if(isEm(n)){const h=hist(n),b=h.at(-1)?.sets,d=b?sum(b)-sum(h[0].sets):0;return`<button class="xc" data-a="ex" data-v="${esc(n)}">${icon(n)}<span><b>${esc(n)}</b><span class="sm mut">${!b?'Noch keine Werte':h.length<2?'Erster Eintrag':d?(d>0?'+':'−')+Math.abs(d)+' Wdh. seit Beginn':'Unverändert'}</span></span><span class="big num">${b?`${b.length} <small>${b.length==1?'Runde':'Runden'}</small><br><small>${sum(b)} Wdh.</small>`:''}</span></button>`}
+  const pe=S.plans.flatMap(p=>p.ex).find(e=>e.n==n),nx=pe?most(raise(pe)):0,h=hist(n),b=h.length&&top(h[h.length-1].sets),d=h.length>1?diff(top(h[0].sets),b):'';
   const v=h.slice(-8).map(x=>top(x.sets).w),lo=Math.min(...v),sp=Math.max(...v)-lo||1,sk=v.length>1?`<svg class="spark" viewBox="0 0 84 22" aria-hidden="true"><path d="M${v.map((x,i)=>(i*78/(v.length-1)+3).toFixed(1)+' '+(19-(x-lo)/sp*16).toFixed(1)).join('L')}" fill="none" stroke="#8b8e96" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/></svg>`:'';
-  return`<button class="xc" data-a="ex" data-v="${esc(n)}">${icon(n)}<span><b>${esc(n)}</b>${sk}<span class="sm mut">${!b?'Noch keine Werte':d?d+' seit Beginn':h.length>1?'Unverändert':'Erster Eintrag'}</span>${nx?`<br><span class="sm" style="font-weight:700">Nächstes Mal +${kg(nx)} kg</span>`:''}</span><span class="big num">${b?`${h[0].bw&&b.w>0?'+':''}${kg(b.w)} <small>kg</small><br><small>× ${b.r}</small>`:''}</span></button>`}
+  return`<button class="xc" data-a="ex" data-v="${esc(n)}">${icon(n)}<span><b>${esc(n)}</b>${sk}<span class="sm mut">${!b?'Noch keine Werte':d?d+' seit Beginn':h.length>1?'Unverändert':'Erster Eintrag'}</span>${nx?`<br><span class="sm" style="font-weight:700">Nächstes Mal +${kg(nx)} kg</span>`:''}</span><span class="big num">${b?`${h[0].bw&&b.w>0?'+':''}${kg(b.w)} <small>kg</small><br><small>× ${rr(b)}</small>`:''}</span></button>`}
 function detail(){
-  const h=hist(exSel),t=h.map(x=>top(x.sets)),k=t.length-1,b=k<0?0:top(t);
+  const em=isEm(exSel),h=hist(exSel),t=h.map(x=>top(x.sets)),k=t.length-1,b=k<0?0:top(t);
   $('#over').innerHTML=`<div class="sheet" data-a="shut"><div role="dialog" aria-label="Fortschritt ${esc(exSel)}" data-a="stay"><div class="row sp"><div class="row">${icon(exSel)}<h1 style="font-size:28px">${esc(exSel)}</h1></div><button class="x" data-a="shut" aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>${PICS[exSel]?`<img class="own" src="${PICS[exSel]}" alt="Eigenes Bild">`:''}<div class="row" style="margin-top:6px;gap:20px"><label class="lnk sm" style="padding:12px 0;cursor:pointer">${PICS[exSel]?'Bild ändern':'Eigenes Bild wählen'}<input id="own" type="file" accept="image/*" style="position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0"></label>${PICS[exSel]?`<button class="lnk sm mut" data-a="nopic">${sure=='pic'?'Wirklich entfernen?':'Bild entfernen'}</button>`:''}</div>${k<0?'<p class="mut" style="margin:8px 0 20px">Hier erscheint deine Kurve, sobald du den ersten Arbeitssatz gespeichert hast.</p>':`
-  <div class="facts num"><div><b>${kg(b.w)} × ${b.r}</b><span class="sm mut">Rekord in kg</span></div><div><b>${k&&diff(t[0],t[k])||'0 kg'}</b><span class="sm mut">seit Beginn</span></div><div><b>${h.length}</b><span class="sm mut">${h.length==1?'Training':'Trainings'}</span></div></div>
-  <div class="seg"><button class="${met=='w'?'on':''}" data-a="met" data-v="w">Bestes Gewicht</button><button class="${met=='r'?'on':''}" data-a="met" data-v="r">Wdh. gesamt</button></div><div class="chart" id="chart" tabindex="0"></div>
-  <h2 style="margin-top:18px">Alle Werte</h2><div class="vals num">${h.map((x,i)=>{const d=i?diff(t[i-1],t[i]):'';return`<div><span>${nice(x.d)}<br><span class="sm mut">${x.sets.map(q=>kg(q.w)+' × '+q.r).join(', ')}</span></span><b class="${d[0]=='−'?'mut':''}">${d}</b></div>`}).reverse().join('')}</div>`}</div></div>`;
+  <div class="facts num">${em?`<div><b>${Math.max(...h.map(x=>sum(x.sets)))}</b><span class="sm mut">Rekord, Wdh. gesamt</span></div><div><b>${Math.max(...h.map(x=>x.sets.length))}</b><span class="sm mut">meiste Runden</span></div>`:`<div><b>${kg(b.w)} × ${rr(b)}</b><span class="sm mut">Rekord in kg</span></div><div><b>${k&&diff(t[0],t[k])||'0 kg'}</b><span class="sm mut">seit Beginn</span></div>`}<div><b>${h.length}</b><span class="sm mut">${h.length==1?'Training':'Trainings'}</span></div></div>
+  ${em?'':`<div class="seg"><button class="${met=='w'?'on':''}" data-a="met" data-v="w">Bestes Gewicht</button><button class="${met=='r'?'on':''}" data-a="met" data-v="r">Wdh. gesamt</button></div>`}<div class="chart" id="chart" tabindex="0"></div>
+  <h2 style="margin-top:18px">Alle Werte</h2><div class="vals num">${h.map((x,i)=>{const q=em&&i?sum(x.sets)-sum(h[i-1].sets):0,d=em?(q?(q>0?'+':'−')+Math.abs(q)+' Wdh.':''):i?diff(t[i-1],t[i]):'';return`<div><span>${nice(x.d)}<br><span class="sm mut">${em?emo(x.sets):x.sets.map(q=>kg(q.w)+' × '+rr(q)).join(', ')}</span></span><b class="${d[0]=='−'?'mut':''}">${d}</b></div>`}).reverse().join('')}</div>`}</div></div>`;
   chart()
 }
 const NAV=[['home','Start','M4 11 12 4l8 7v9h-5v-6H9v6H4z'],['log','Verlauf','M12 7v5l3 2M4 12a8 8 0 1 0 3-6.200M4 4v4h4'],['prog','Fortschritt','M4 19h16M5 15l5-5 4 3 6-7'],['plan','Plan','M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01']];
@@ -218,13 +226,13 @@ function draw(keep){
   if(keep&&$('.chips'))$('.chips').scrollLeft=cx;scrollTo(0,keep?y:0);fit();tick();save()
 }
 function chart(){
-  const c=$('#chart');if(!c)return;const h=hist(exSel),t=h.map(x=>top(x.sets)),v=met=='w'?t.map(x=>x.w):h.map(x=>x.sets.reduce((a,q)=>a+q.r,0)),n=v.length-1,H=250,w=Math.max(c.clientWidth,n*68+80),lo=Math.min(...v),sp=Math.max(...v)-lo;
+  const c=$('#chart');if(!c)return;const met=isEm(exSel)?'r':globalMet(),h=hist(exSel),t=h.map(x=>top(x.sets)),v=met=='w'?t.map(x=>x.w):h.map(x=>x.sets.reduce((a,q)=>a+q.r,0)),n=v.length-1,H=250,w=Math.max(c.clientWidth,n*68+80),lo=Math.min(...v),sp=Math.max(...v)-lo;
   const X=i=>n?40+i*(w-80)/n:w/2,Y=q=>sp?186-(q-lo)/sp*122:124,pt=v.map((q,i)=>X(i).toFixed(1)+' '+Y(q).toFixed(1)),dt=i=>new Date(h[i].d).toLocaleDateString('de-DE',{day:'numeric',month:'numeric'});
-  c.innerHTML=`<svg style="width:${w}px" role="img" aria-label="Verlauf ${esc(exSel)}: ${v.map(kg).join(', ')}${met=='w'?' kg':' Wiederholungen'}"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".2"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>${n?`<path d="M${pt.join('L')}L${X(n)} 216L${X(0)} 216Z" fill="url(#g)"/><path d="M${pt.join('L')}" fill="none" stroke="#f4f4f5" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>`:''}${v.map((q,i)=>`<circle cx="${X(i)}" cy="${Y(q)}" r="${i==n?7:5}" fill="${i==n?'#a81e38':'#f4f4f5'}"/><g text-anchor="middle" paint-order="stroke" stroke="#1a1b1e" stroke-width="5" stroke-linejoin="round"><text x="${X(i)}" y="${Y(q)-(met=='w'?31:16)}" fill="#f4f4f5" font-size="${i==n?18:15}" font-weight="700">${kg(q)}</text>${met=='w'?`<text x="${X(i)}" y="${Y(q)-14}" fill="#a9abb1" font-size="13">× ${t[i].r}</text>`:''}</g><text x="${X(i)}" y="238" text-anchor="middle" fill="#a9abb1" font-size="13">${dt(i)}</text>`).join('')}</svg>`;c.scrollLeft=w
+  c.innerHTML=`<svg style="width:${w}px" role="img" aria-label="Verlauf ${esc(exSel)}: ${v.map(kg).join(', ')}${met=='w'?' kg':' Wiederholungen'}"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".2"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>${n?`<path d="M${pt.join('L')}L${X(n)} 216L${X(0)} 216Z" fill="url(#g)"/><path d="M${pt.join('L')}" fill="none" stroke="#f4f4f5" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>`:''}${v.map((q,i)=>`<circle cx="${X(i)}" cy="${Y(q)}" r="${i==n?7:5}" fill="${i==n?'#a81e38':'#f4f4f5'}"/><g text-anchor="middle" paint-order="stroke" stroke="#1a1b1e" stroke-width="5" stroke-linejoin="round"><text x="${X(i)}" y="${Y(q)-(met=='w'?31:16)}" fill="#f4f4f5" font-size="${i==n?18:15}" font-weight="700">${kg(q)}</text>${met=='w'?`<text x="${X(i)}" y="${Y(q)-14}" fill="#a9abb1" font-size="13">× ${rr(t[i])}</text>`:''}</g><text x="${X(i)}" y="238" text-anchor="middle" fill="#a9abb1" font-size="13">${dt(i)}</text>`).join('')}</svg>`;c.scrollLeft=w
 }
 const ms=t=>{t=Math.max(0,Math.floor(t/1000));return Math.floor(t/60)+':'+String(t%60).padStart(2,'0')};
 function tick(){
-  const A=S.act,c=$('#clock');if(!A)return;
+  const A=S.act,c=$('#clock');if(!A)return;emTick();
   if(A.rest){const over=(Date.now()-A.rest.s)/1000-A.rest.d;if(over<0)delete A.rest.b;else if(!A.rest.b){A.rest.b=1;save();if(over<4&&!document.hidden)beep();awake()}}
   if(c)c.textContent=ms(Date.now()-A.t);
   const t=$('#rt');if(!t||!A.rest)return;const g=(Date.now()-A.rest.s)/1000,left=Math.ceil(A.rest.d-g);t.textContent=left>0?ms(left*1000):'Los';$('#rl').textContent=left>0?'Pause':'Pause vorbei seit '+ms(-left*1000);$('#rb').style.width=Math.min(100,g/A.rest.d*100)+'%'
@@ -236,7 +244,7 @@ function arm(){if(S.mute)return;try{if(navigator.audioSession)navigator.audioSes
 function beep(){if(S.mute||ac?.state!='running')return;[[880,0],[880,.22],[1320,.44]].forEach(([f,t])=>{const o=ac.createOscillator(),g=ac.createGain(),s=ac.currentTime+t;o.type='triangle';o.frequency.value=f;g.gain.setValueAtTime(0,s);g.gain.linearRampToValueAtTime(.9,s+.01);g.gain.exponentialRampToValueAtTime(.001,s+.2);o.connect(g).connect(ac.destination);o.start(s);o.stop(s+.21)})}
 // Während der Pause bleibt der Bildschirm an, sonst käme kein Ton
 async function awake(){
-  const want=()=>!!S.act?.rest&&!S.act.rest.b&&!S.mute&&!document.hidden;
+  const want=()=>(!!S.act?.em||(!!S.act?.rest&&!S.act.rest.b&&!S.mute))&&!document.hidden;
   try{if(want()&&(!lock||lock.released)){const l=await navigator.wakeLock?.request('screen');if(lock&&!lock.released)l?.release();else lock=l;if(!want())lock?.release()}else if(!want()&&lock&&!lock.released)await lock.release()}catch(e){}}
 // Laufendes Training: Jede Übung hat Zeilen (rows). Sie sind mit den Werten vom letzten Mal vorausgefüllt und zählen erst mit Haken (ok).
 const kind=(e,wu)=>e.rows.filter(x=>!!x.wu==!!wu);
@@ -254,7 +262,7 @@ const fresh=e=>e.at&&!(hist(e.n).pop()?.d>e.at);
 const hit=(e,l,w)=>l.some(x=>x.w==w)&&l.every((y,k)=>y.w!=w||(y.r>=need(e,k,w)&&!(k==l.length-1&&l.length<Math.min(e.c||99,e.t?.length||0))));
 // In wie vielen der letzten zwei Trainings nacheinander jedes Gewicht sein Ziel erreicht hat (0 bis 2)
 function streak(e){
-  if(e.u||fresh(e))return last(e.n).map(()=>0);const[b,a]=hist(e.n).slice(-2).reverse().map(x=>x.sets);
+  if(e.u||isEm(e.n)||fresh(e))return last(e.n).map(()=>0);const[b,a]=hist(e.n).slice(-2).reverse().map(x=>x.sets);
   return(b||[]).map(x=>x.w>0&&hit(e,b,x.w)?a&&hit(e,a,x.w)?2:1:0)}
 // Mehr Gewicht erst, wenn das Ziel in zwei Trainings nacheinander erreicht ist
 const raise=e=>streak(e).map(x=>x==2?goal(e.n).i:0);
@@ -263,16 +271,16 @@ const after=(e,k,x,w)=>{const t=fix(e,k),h=t||goal(e.n).r;return Math.min(h,Math
 // Seit vier Trainings nicht stärker als davor
 function stuck(e){const v=hist(e.n).map(x=>Math.max(...x.sets.map(q=>(x.sets.some(y=>y.w>0)?load(e,q.w):1)*(1+q.r/30))));return!e.u&&v.length>5&&Math.max(...v.slice(-4))<=Math.max(...v.slice(0,-4))}
 function tip(e){
-  const l=last(e.n),s=streak(e);if(!l.length||e.u||fresh(e))return'';
+  const l=last(e.n),s=streak(e);if(!l.length||e.u||isEm(e.n)||fresh(e))return'';
   if(stuck(e))return'Seit 4 Trainings kein Zuwachs. Ein Satz mehr oder eine andere Übung kann helfen.';
   if(s.includes(1))return'Ziel einmal erreicht. Klappt es heute wieder, steigt das Gewicht.';
   if(!l.some(x=>x.w>0))return'';const z=l.map((x,k)=>need(e,k,x.w));
   return`Erst mehr Wiederholungen. Ziel: ${z.every(x=>x==z[0])?z[0]+(l.length>1?' in jedem Satz':''):z.join(', ')}`}
 // Übungen zur Auswahl, * heißt mit eigenem Körpergewicht
-const CAT='Klimmzüge*,Chin-Ups*,Latzug,Enges Rudern,Breites Rudern,T-Bar-Rows,Langhantelrudern,Kurzhantelrudern,Reverse Flys,Face Pulls,Hammer Curls,Preacher Curls,Bayesian Curls,Langhantelcurls,Kurzhantelcurls,Bankdrücken,Schrägbankdrücken,Kurzhantel-Bankdrücken,Brustpresse,Butterfly,Kabelzug Flys,Dips*,Schulterdrücken,Seitheben,Seitheben am Kabel,Frontheben,Trizeps Pushdowns,Trizeps über Kopf,Kniebeugen,Frontkniebeugen,Zercher Squats,Hackenschmidt Kniebeugen,Beinpresse,Beinstrecker,Beinbeuger,Walking Lunges,Bulgarian Split Squats,Rumänisches Kreuzheben,Kreuzheben,Hip Thrusts,Kettlebell Swings,Wadenheben,Crunches,Hängendes Beinheben*'.split(',');
-const mk=n=>{const o=S.plans.flatMap(p=>p.ex).find(e=>e.n==n);if(o)return{...o};const bw=CAT.includes(n+'*')||/klimmz|dips|\bchin|muscle.?up/i.test(n);return E(n,bw?1.25:goal(n).i,bw)};
-const sumup=p=>{const n=p.ex.reduce((a,e)=>a+nsets(e),0);return`${p.ex.length} ${p.ex.length==1?'Übung':'Übungen'}, ${n} ${n==1?'Satz':'Sätze'}`},sz=e=>{const n=nsets(e);return`${n} ${n==1?'Satz':'Sätze'}`};
-const today=(e,i,k)=>{const h=last(e.n),b=h.length&&top(h),up=most(raise(e));return`<button class="pk" data-a="ed" data-v="${i},${k}">${icon(e.n,1)}<span><b>${esc(e.n)}</b><span class="sm mut num">${sz(e)}${up?`, <span style="color:var(--ink);font-weight:700">heute +${kg(up)} kg</span>`:''}</span></span><span class="num" style="text-align:right;white-space:nowrap">${b?`${e.bw&&!b.w?`<b style="font-size:19px">${b.r}</b><span class="sm mut">${esc(e.u||'Wdh.')}</span>`:`<b style="font-size:19px">${W(b.w,e.bw)}</b><span class="sm mut">× ${b.r}</span>`}`:ARR}</span></button>`};
+const CAT='Klimmzüge*,Chin-Ups*,Australian Pull-Ups*,Latzug,Enges Rudern,Breites Rudern,T-Bar-Rows,Langhantelrudern,Kurzhantelrudern,Reverse Flys,Face Pulls,Hammer Curls,Preacher Curls,Bayesian Curls,Langhantelcurls,Kurzhantelcurls,Bankdrücken,Schrägbankdrücken,Kurzhantel-Bankdrücken,Brustpresse,Butterfly,Kabelzug Flys,Dips*,Liegestütze*,Schulterdrücken,Seitheben,Seitheben am Kabel,Frontheben,Trizeps Pushdowns,Trizeps über Kopf,Kniebeugen,Frontkniebeugen,Zercher Squats,Hackenschmidt Kniebeugen,Beinpresse,Beinstrecker,Beinbeuger,Walking Lunges,Bulgarian Split Squats,Rumänisches Kreuzheben,Kreuzheben,Hip Thrusts,Kettlebell Swings,Wadenheben,Crunches,Hängendes Beinheben*'.split(',');
+const mk=n=>{const o=S.plans.flatMap(p=>p.ex).find(e=>e.n==n);if(o)return{...o};const bw=isEm(n)||CAT.includes(n+'*')||/klimmz|dips|\bchin|muscle.?up/i.test(n);return E(n,bw?1.25:goal(n).i,bw)};
+const sumup=p=>{const n=p.ex.reduce((a,e)=>a+nsets(e),0);return`${p.ex.length} ${p.ex.length==1?'Übung':'Übungen'}, ${n} ${n==1?'Satz':'Sätze'}`},sz=e=>{const n=nsets(e);if(isEm(e.n))return`${n} ${n==1?'Runde':'Runden'}`;return`${n} ${n==1?'Satz':'Sätze'}`};
+const today=(e,i,k)=>{const h=last(e.n),b=h.length&&top(h),up=most(raise(e));return`<button class="pk" data-a="ed" data-v="${i},${k}">${icon(e.n,1)}<span><b>${esc(e.n)}</b><span class="sm mut num">${sz(e)}${up?`, <span style="color:var(--ink);font-weight:700">heute +${kg(up)} kg</span>`:''}</span></span><span class="num" style="text-align:right;white-space:nowrap">${b?`${isEm(e.n)?`<b style="font-size:19px">${sum(h)}</b><span class="sm mut">Wdh.</span>`:e.bw&&!b.w?`<b style="font-size:19px">${b.r}</b><span class="sm mut">${esc(e.u||'Wdh.')}</span>`:`<b style="font-size:19px">${W(b.w,e.bw)}</b><span class="sm mut">× ${rr(b)}</span>`}`:ARR}</span></button>`};
 const target=n=>(MUS.find(x=>x[0].test(n))||[])[2]?.split(' ')[0];
 // Auswahl zum Tauschen und Hinzufügen. pk: {i,k} im Plan, {k} im laufenden Training, ohne k wird hinzugefügt
 let pk=null;
@@ -282,47 +290,63 @@ function pickSheet(){
   $('#over').innerHTML=`<div class="sheet" data-a="shut"><div role="dialog" aria-label="${o?'Übung tauschen':'Übung hinzufügen'}" data-a="stay" style="min-height:92%"><div class="row sp"><h1 style="font-size:28px">${o?'Übung tauschen':'Übung hinzufügen'}</h1><button class="x" data-a="shut" aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>${o?`<p class="mut" style="margin-top:4px">${esc(o.n)} ${pk.i==null?'nur heute':'im Plan'} ersetzen durch</p>`:''}<input id="ps" style="margin-top:14px" maxlength="40" enterkeyhint="done" autocomplete="off" placeholder="Suchen oder eigenen Namen eingeben" aria-label="Übung suchen oder neu eintragen"><div id="pl"></div></div></div>`;pickList()}
 function pickList(){
   const q=$('#ps').value.trim(),l=inList(),o=pk.k==null?null:l[pk.k].n,all=[...new Set([...names(),...CAT.map(n=>n.replace('*',''))])],f=all.filter(n=>!l.some(e=>e.n==n)&&n.toLowerCase().includes(q.toLowerCase())),row=n=>`<button class="pk" data-a="take" data-v="${esc(n)}">${icon(n,1)}<b>${esc(n)}</b>${ARR}</button>`,same=o?f.filter(n=>target(o)&&target(n)==target(o)):[],rest=f.filter(n=>!same.includes(n)).sort((a,b)=>a.localeCompare(b,'de')),there=l.some(e=>e.n.toLowerCase()==q.toLowerCase());
-  $('#pl').innerHTML=(q&&there?`<p class="mut" style="margin-top:14px">${esc(q)} ist schon dabei.</p>`:'')+(same.length?`<h3>Gleicher Muskel</h3>${same.map(row).join('')}`:'')+(rest.length?`<h3>${same.length?'Weitere Übungen':'Alle Übungen'}</h3>${rest.map(row).join('')}`:'')+(!there&&q&&!all.some(n=>n.toLowerCase()==q.toLowerCase())?`<h3>Eigene Übung</h3><button class="pk" data-a="take" data-v="${esc(q)}">${icon(q,1)}<b>„${esc(q)}“ neu eintragen</b>${ARR}</button>`:'')}
+  $('#pl').innerHTML=(!q||/^em/i.test(q)?`<button class="pk" data-a="emn" style="margin-top:10px"><span class="ic s" aria-hidden="true"><svg viewBox="0 0 48 48"><path class="db" d="M24 14v11l7 4M24 8a17 17 0 1 0 .01 0M19 3h10"/></svg></span><span><b>EMOM-System</b><span class="sm mut">Jede Minute eine Runde, mit Uhr und Ton</span></span>${ARR}</button>`:'')+(q&&there?`<p class="mut" style="margin-top:14px">${esc(q)} ist schon dabei.</p>`:'')+(same.length?`<h3>Gleicher Muskel</h3>${same.map(row).join('')}`:'')+(rest.length?`<h3>${same.length?'Weitere Übungen':'Alle Übungen'}</h3>${rest.map(row).join('')}`:'')+(!there&&q&&!all.some(n=>n.toLowerCase()==q.toLowerCase())?`<h3>Eigene Übung</h3><button class="pk" data-a="take" data-v="${esc(q)}">${icon(q,1)}<b>„${esc(q)}“ neu eintragen</b>${ARR}</button>`:'')}
+// EMOM-System hinzufügen: Übung, Wiederholungen und Runden frei wählbar
+let emS={};
+function emSheet(){$('#over').innerHTML=`<div class="sheet" data-a="shut"><div role="dialog" aria-label="EMOM-System" data-a="stay"><h1 style="font-size:28px">EMOM-System</h1><p class="mut" style="margin-top:6px">Zu jeder vollen Minute machst du deine Wiederholungen, der Rest der Minute ist Pause.</p><input id="en" style="margin-top:14px" maxlength="34" enterkeyhint="done" autocomplete="off" placeholder="Welche Übung?" aria-label="Übung" value="${esc(emS.n)}"><div class="chips" style="margin-top:10px;flex-wrap:wrap">${['Australian Pull-Ups','Klimmzüge','Dips','Liegestütze'].map(n=>`<button class="chip ${emS.n==n?'on':''}" data-a="ens" data-v="${n}">${n}</button>`).join('')}</div><p class="sm" id="ee" role="alert"></p><div class="num" style="margin-top:8px">${opt('Runden','Eine pro Minute',emS.c,'ec','')}${opt('Wieder&shy;holungen','Pro Runde',emS.r,'ep','')}</div><button class="go" data-a="eadd">Hinzufügen</button><button class="lnk" style="width:100%;margin-top:6px" data-a="shut">Abbrechen</button></div></div>`}
 // Eine Übung im Plan bearbeiten
 let ed=null;
 function edSheet(){
   const[i,k]=ed,p=S.plans[i],e=p.ex[k],top=$('.sheet>div')?.scrollTop||0;
   $('#over').innerHTML=`<div class="sheet" data-a="shut"><div role="dialog" aria-label="${esc(e.n)} bearbeiten" data-a="stay"><div class="row sp"><div class="row">${icon(e.n)}<span><h1 style="font-size:26px">${esc(e.n)}</h1><span class="mut sm">${esc(p.n)}${e.h?', '+esc(e.h):''}</span></span></div><button class="x" data-a="shut" aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-  <div class="num" style="margin-top:14px">${opt('Sätze','',nsets(e),'xs','')}${opt('Pause','',ms(rest(e.n)*1e3),'sr',esc(e.n))}<button class="opt" role="switch" aria-checked="${!!e.bw}" data-a="xb"><span>Mit eigenem Körpergewicht<span class="sm mut">Du trägst nur das Zusatzgewicht ein</span></span><span class="wx"></span></button>${p.ex.length>1?`<div class="opt"><span>Reihenfolge<span class="sm mut">${k+1}. von ${p.ex.length} Übungen</span></span><span class="row" style="gap:18px"><button class="lnk" data-a="up" data-v="-1" ${k?'':'disabled'}>Früher</button><button class="lnk" data-a="up" data-v="1" ${k<p.ex.length-1?'':'disabled'}>Später</button></span></div>`:''}<button class="opt" data-a="swap"><span>Durch andere Übung ersetzen</span>${ARR}</button>${e.u?'':`<button class="opt" data-a="goal" data-v="${esc(e.n)}"><span>Wiederholungen und Steigerung</span>${ARR}</button>`}<button class="opt" data-a="ex" data-v="${esc(e.n)}"><span>Grafik und eigenes Bild</span>${ARR}</button></div>
+  <div class="num" style="margin-top:14px">${isEm(e.n)?opt('Runden','Eine pro Minute',nsets(e),'xs','')+opt('Wieder&shy;holungen','Pro Runde',build(e)[0]?.r||'–','xr',''):opt('Sätze','',nsets(e),'xs','')+opt('Pause','',ms(rest(e.n)*1e3),'sr',esc(e.n))}${e.u||isEm(e.n)?'':`<button class="opt" role="switch" aria-checked="${uni(e)}" data-a="xu"><span>Links und rechts getrennt<span class="sm mut">Wiederholungen für jede Seite eintragen</span></span><span class="wx"></span></button>`}<button class="opt" role="switch" aria-checked="${!!e.bw}" data-a="xb"><span>Mit eigenem Körpergewicht<span class="sm mut">Du trägst nur das Zusatzgewicht ein</span></span><span class="wx"></span></button>${p.ex.length>1?`<div class="opt"><span>Reihenfolge<span class="sm mut">${k+1}. von ${p.ex.length} Übungen</span></span><span class="row" style="gap:18px"><button class="lnk" data-a="up" data-v="-1" ${k?'':'disabled'}>Früher</button><button class="lnk" data-a="up" data-v="1" ${k<p.ex.length-1?'':'disabled'}>Später</button></span></div>`:''}<button class="opt" data-a="swap"><span>Durch andere Übung ersetzen</span>${ARR}</button>${e.u||isEm(e.n)?'':`<button class="opt" data-a="goal" data-v="${esc(e.n)}"><span>Wiederholungen und Steigerung</span>${ARR}</button>`}<button class="opt" data-a="ex" data-v="${esc(e.n)}"><span>Grafik und eigenes Bild</span>${ARR}</button></div>
   <button class="go" data-a="shut">Fertig</button><p class="sm mut" style="text-align:center;margin-top:10px">Änderungen sind sofort gespeichert</p><button class="lnk mut" style="width:100%;margin-top:2px" data-a="delx">${sure=='x'?'Wirklich entfernen?':'Aus dem Plan entfernen'}</button></div></div>`;$('.sheet>div').scrollTop=top}
 const most=l=>Math.max(0,...l);
 function build(e){
-  const nu=e.bw?{w:0}:{},cp=(l,wu)=>l.map(x=>({w:x.w??null,r:x.r??null,...(x.up?{up:x.up}:{}),...(wu?{wu:1}:{})})),lw=last(e.n,1),l=last(e.n),t=e.t||[],
+  const nu=e.bw?{w:0}:{},cp=(l,wu)=>l.map(x=>({w:x.w??null,r:x.r??null,...sides(e,x),...(x.up?{up:x.up}:{}),...(wu?{wu:1}:{})})),lw=last(e.n,1),l=last(e.n),t=e.t||[],
     // Ein neu eingefügter Plan (at) gibt die Gewichte vor, bis die Übung einmal danach trainiert wurde
-    up=raise(e),neu=fresh(e),work=neu?t.map((x,i)=>x.w==null?{...l[i],...x}:x):[...l.map((x,k)=>up[k]?{w:Math.round((x.w+up[k])*100)/100,r:after(e,k,x,x.w+up[k]),up:[x.w,x.r]}:x),...t.slice(l.length)];
+    up=raise(e),neu=fresh(e),work=neu?t.map((x,i)=>x.w==null?{...l[i],...x}:x):[...l.map((x,k)=>up[k]?{w:Math.round((x.w+up[k])*100)/100,r:after(e,k,x,x.w+up[k]),up:[x.w,x.r,x.li,x.re]}:x),...t.slice(l.length)];
   // Eine im Plan eingestellte Satzzahl (c) gilt immer, fehlende Sätze übernehmen den letzten
   if(e.c){work.length=Math.min(work.length,e.c);while(work.length<e.c)work.push({...(work.at(-1)||nu)})}
   return[...(e.wu?cp(lw.length?lw:[nu],1):[]),...cp(work.length?work:Array(S.sets||3).fill(nu))]}
 function count(){const r=S.act.ex.flatMap(e=>e.rows);return[r.filter(x=>x.ok).length,r.length]}
-const val=(x,bw)=>x.w==null||!x.r?'Noch leer':`${W(x.w,bw)} × ${x.r}`;
+const val=(x,bw)=>x.w==null||!x.r?'Noch leer':`${W(x.w,bw)} × ${rr(x)}`;
 let popped='';
 // Abgehakter Satz, der alles davor übertrifft
 const beats=(x,all)=>all.length>0&&!all.some(o=>o.w>=x.w&&o.r>=x.r)&&x.w>=top(all).w;
 const best=(e,k)=>{const x=e.rows[k];return!!x.ok&&!x.wu&&beats(x,[...hist(e.n).flatMap(h=>h.sets),...e.rows.slice(0,k).filter(y=>y.ok&&!y.wu)])};
 // Eingabefeld so breit wie die Zahl, damit die Einheit direkt daneben steht
-const fit=()=>['#iw','#ir'].forEach(q=>{const i=$(q);if(i){const v=i.value||'–';i.style.width=Math.max(.7,[...v].reduce((a,c)=>a+(/[.,]/.test(c)?.3:.62),.08)).toFixed(2)+'em';i.style.textAlign=v.length<2?'center':'right'}});
+const fit=()=>['#iw','#ir','#ir2'].forEach(q=>{const i=$(q);if(i){const v=i.value||'–';i.style.width=Math.max(.7,[...v].reduce((a,c)=>a+(/[.,]/.test(c)?.3:.62),.08)).toFixed(2)+'em';i.style.textAlign=v.length<2?'center':'right'}});
+const rl=(a,id,side,v,u)=>`<div class="ln"><button data-a="${a}" data-v="-1" aria-label="Weniger Wiederholungen ${side}">${MIN}</button><label><input id="${id}" inputmode="numeric" enterkeyhint="done" autocomplete="off" aria-label="${esc(u||'Wiederholungen')} ${side}" placeholder="–" value="${v||''}">${side||esc(u||'Wdh.')}</label><button data-a="${a}" data-v="1" aria-label="Mehr Wiederholungen ${side}">${PLU}</button></div>`;
+// EMOM im Training: erst einstellen, dann läuft die Uhr. Danach stehen die Runden als Liste da und lassen sich einzeln ändern
+function emCard(e){
+  const n=e.rows.length,x=e.rows[0]||{},A=S.act;
+  if(A.em?.n==e.n){const k=emRound();return`<div style="padding:4px 14px 14px;text-align:center"><p class="mut num">Runde ${k+1} von ${n}</p><div class="num" id="ec" style="font-size:88px;line-height:1.1;font-weight:750;letter-spacing:-.03em"></div><p style="font-size:19px;font-weight:700">${e.rows[k]?.r} Wiederholungen${e.rows[k]?.w>0?` mit +${kg(e.rows[k].w)} kg`:''}</p>${k==n-1?'<button class="go" data-a="edone">Letzte Runde fertig</button>':'<p class="sm mut" style="margin-top:6px">Bei 0:00 beginnt die nächste Runde</p>'}<button class="lnk" style="width:100%;margin-top:6px" data-a="estop">Uhr anhalten</button></div>`}
+  if(e.rows.some(y=>y.ok))return'';
+  return`<div class="num" style="padding:0 14px 12px">${opt('Runden','Eine pro Minute',n,'en','')}${opt('Wieder&shy;holungen','Pro Runde',x.r||'–','er','')}${opt('Zusatz&shy;gewicht','In kg, 0 heißt nur dein Körper',kg(x.w||0),'eg','')}<button class="go" data-a="ego">EMOM starten</button><button class="lnk" style="width:100%;margin-top:6px" data-a="eall">Schon gemacht, nur eintragen</button></div>`}
+const emEx=()=>S.act?.em&&S.act.ex.find(e=>e.n==S.act.em.n),emRound=()=>Math.min(emEx().rows.length-1,Math.floor((Date.now()-S.act.em.s)/6e4));
+function emEnd(all){const A=S.act,e=emEx();if(all)e?.rows.forEach(x=>x.ok=1);delete A.em;if(all)next();awake()}
+function emTick(){
+  const A=S.act;if(!A?.em)return;const e=emEx();if(!e||!e.rows.length)return delete A.em;
+  const t=(Date.now()-A.em.s)/1000,k=Math.floor(t/60),neu=k>(A.em.k||0);if(neu){A.em.k=k;e.rows.slice(0,k).forEach(x=>x.ok=1);if(t%60<4&&!document.hidden)beep();if(k>=e.rows.length)emEnd(1);save();if(tab=='work'&&!$('#over').innerHTML){read();draw(1)}return}
+  const c=$('#ec');if(c)c.textContent=ms(Math.ceil(60-t%60)*1e3)}
 function card(A,e,i){
   const on=i==A.i,done=e.rows.filter(x=>x.ok).length,n=e.rows.length,l=last(e.n),lw=last(e.n,1);let a=0,b=0;
-  const sub=`${done} von ${n} ${n==1?'Satz':'Sätzen'}${e.bw&&!l.length?', nur Zusatzgewicht eintragen':''}`,hint=e.h?`<span class="sm" style="display:block">${esc(e.h)}</span>`:'';
+  const sub=`${done} von ${n} ${isEm(e.n)?n==1?'Runde':'Runden':n==1?'Satz':'Sätzen'}${e.bw&&!l.length&&!isEm(e.n)?', nur Zusatzgewicht eintragen':''}`,hint=e.h?`<span class="sm" style="display:block">${esc(e.h)}</span>`:'';
   const rows=on?e.rows.map((x,k)=>{
-    const j=x.wu?a++:b++,o=(x.wu?lw:l)[j],name=(x.wu?'Aufwärmsatz ':'Satz ')+(j+1),old=o?`Zuletzt ${kg(o.w)} × ${o.r}`:'';
-    if(k==A.k)return`<li class="cur"><div class="row sp"><b>${name}</b><span class="old num">${old}</span></div><div class="ln"><button data-a="w" data-v="-1" aria-label="Weniger Gewicht">${MIN}</button><label><input id="iw" inputmode="decimal" enterkeyhint="done" autocomplete="off" aria-label="${e.bw?'Zusatzgewicht':'Gewicht'} in kg" placeholder="–" value="${x.w==null?'':kg(x.w)}">${e.bw?'kg extra':'kg'}</label><button data-a="w" data-v="1" aria-label="Mehr Gewicht">${PLU}</button></div><div class="ln"><button data-a="r" data-v="-1" aria-label="Weniger Wiederholungen">${MIN}</button><label><input id="ir" inputmode="numeric" enterkeyhint="done" autocomplete="off" aria-label="${esc(e.u||'Wiederholungen')}" placeholder="–" value="${x.r||''}">${esc(e.u||'Wdh.')}</label><button data-a="r" data-v="1" aria-label="Mehr Wiederholungen">${PLU}</button></div><button class="go" data-a="${x.ok?'next':'ok'}" data-v="${i},${k}">${x.ok?'Änderung übernehmen':name+' fertig'}</button><button class="lnk sm" style="width:100%;margin:4px 0 -8px" data-a="dels">Satz löschen</button></li>`;
+    const j=x.wu?a++:b++,o=(x.wu?lw:l)[j],name=(x.wu?'Aufwärmsatz ':isEm(e.n)?'Runde ':'Satz ')+(j+1),old=o?`Zuletzt ${isEm(e.n)?o.r:kg(o.w)+' × '+rr(o)}`:'';
+    if(k==A.k)return`<li class="cur"><div class="row sp"><b>${name}</b><span class="old num">${old}</span></div><div class="ln"><button data-a="w" data-v="-1" aria-label="Weniger Gewicht">${MIN}</button><label><input id="iw" inputmode="decimal" enterkeyhint="done" autocomplete="off" aria-label="${e.bw?'Zusatzgewicht':'Gewicht'} in kg" placeholder="–" value="${x.w==null?'':kg(x.w)}">${e.bw?'kg extra':'kg'}</label><button data-a="w" data-v="1" aria-label="Mehr Gewicht">${PLU}</button></div>${uni(e)?rl('r','ir','links',x.li??x.r)+rl('q','ir2','rechts',x.re??x.r):rl('r','ir','',x.r,e.u)}<button class="go" data-a="${x.ok?'next':'ok'}" data-v="${i},${k}">${x.ok?'Änderung übernehmen':name+' fertig'}</button><button class="lnk sm" style="width:100%;margin:4px 0 -8px" data-a="dels">Satz löschen</button></li>`;
     return`<li class="rw ${x.ok?'':'todo'}"><button class="v num" data-a="at" data-v="${i},${k}" aria-label="${name} ändern"><span class="no">${x.wu?'A':''}${j+1}</span><span class="now" id="v${k}">${val(x,e.bw)}</span>${best(e,k)?`<span class="rec1">${CUP}Rekord</span>`:'<span></span>'}</button><button class="ck ${popped==i+','+k?'pop':''}" role="checkbox" aria-checked="${!!x.ok}" aria-label="${name} fertig" data-a="ok" data-v="${i},${k}"><i>${CK}</i></button></li>`}).join(''):'';
   const more=most(e.rows.map(x=>x.up&&!x.ok?x.w-x.up[0]:0));
-  return`<div class="card" id="c${i}"><button class="hd" data-a="goto" data-v="${i}" aria-expanded="${on}">${icon(e.n,on?'b':1)}<span><b>${esc(e.n)}</b><span class="sm mut num">${sub}</span>${hint}${more&&!on?`<span class="sm" style="display:block;font-weight:700">Heute +${kg(more)} kg</span>`:''}</span>${n&&done==n?CK:'<span></span>'}</button>${on?`${more?`<div class="win"><span>Ziel zweimal geschafft, heute +${kg(more)} kg</span><button class="lnk sm" data-a="same">Wie zuletzt</button></div>`:tip(e)&&done<n?`<p class="sm mut num" style="padding:0 16px 8px">${tip(e)}</p>`:''}<ul class="sets">${rows}</ul><div class="more"><button class="lnk sm" data-a="adds" data-v="0">Satz +</button>${e.wu?'<button class="lnk sm" data-a="adds" data-v="1">Aufwärmsatz +</button>':''}${e.u?'':`<button class="lnk sm" data-a="goal" data-v="${esc(e.n)}">Ziel</button>`}<button class="lnk sm" data-a="ex" data-v="${esc(e.n)}">Grafik</button><button class="lnk sm" data-a="lswap">Tauschen</button></div>`:''}</div>`}
+  return`<div class="card" id="c${i}"><button class="hd" data-a="goto" data-v="${i}" aria-expanded="${on}">${icon(e.n,on?'b':1)}<span><b>${esc(e.n)}</b><span class="sm mut num">${sub}</span>${hint}${more&&!on?`<span class="sm" style="display:block;font-weight:700">Heute +${kg(more)} kg</span>`:''}</span>${n&&done==n?CK:'<span></span>'}</button>${on?`${more?`<div class="win"><span>Ziel zweimal geschafft, heute +${kg(more)} kg</span><button class="lnk sm" data-a="same">Wie zuletzt</button></div>`:tip(e)&&done<n?`<p class="sm mut num" style="padding:0 16px 8px">${tip(e)}</p>`:''}${isEm(e.n)&&emCard(e)||`<ul class="sets">${rows}</ul>`}<div class="more">${isEm(e.n)?e.rows.some(x=>x.ok)&&A.em?.n!=e.n?'<button class="lnk sm" data-a="adds" data-v="0">Runde +</button>':'':'<button class="lnk sm" data-a="adds" data-v="0">Satz +</button>'}${e.wu?'<button class="lnk sm" data-a="adds" data-v="1">Aufwärmsatz +</button>':''}${e.u||isEm(e.n)?'':`<button class="lnk sm" data-a="goal" data-v="${esc(e.n)}">Ziel</button>`}<button class="lnk sm" data-a="ex" data-v="${esc(e.n)}">Grafik</button><button class="lnk sm" data-a="lswap">Tauschen</button></div>`:''}</div>`}
 function read(){
-  const A=S.act,x=A?.ex[A.i]?.rows[A.k],iw=$('#iw'),ir=$('#ir');if(!x||!iw||!ir)return;
-  const f=parseFloat(iw.value.replace(',','.')),r=parseInt(ir.value);
-  put(iw.value.trim()==''?null:f>=0&&f<1000?f:x.w,ir.value.trim()==''?null:r>0&&r<1000?r:x.r)}
+  const A=S.act,x=A?.ex[A.i]?.rows[A.k],iw=$('#iw'),ir=$('#ir'),i2=$('#ir2');if(!x||!iw||!ir)return;
+  const f=parseFloat(iw.value.replace(',','.')),num=(i,o)=>{const r=parseInt(i.value);return i.value.trim()==''?null:r>0&&r<1000?r:o};
+  put(iw.value.trim()==''?null:f>=0&&f<1000?f:x.w,num(ir,i2?x.li??x.r:x.r),i2?num(i2,x.re??x.r):undefined)}
 // Neue Werte gelten auch für die folgenden offenen Sätze, die gleich vorausgefüllt oder noch leer waren
-function put(w,r){
-  const A=S.act,e=A.ex[A.i],x=e.rows[A.k],ow=x.w,or=x.r;x.w=w;x.r=r;if(r!=or)delete x.y;
-  if(!x.ok)e.rows.slice(A.k+1).forEach(y=>{if(y.ok||!!y.wu!=!!x.wu)return;if(w!=ow&&(y.w==null||y.w==ow))y.w=w;if(r!=or&&y.w==x.w&&(y.r==null||y.y)){y.r=r;y.y=1}});
+function put(w,a,b){
+  const A=S.act,e=A.ex[A.i],x=e.rows[A.k],ow=x.w,two=b!==undefined,r=two?a&&b?Math.min(a,b):null:a,neu=two?a!=(x.li??x.r)||b!=(x.re??x.r):r!=x.r,set=y=>{y.r=r;if(two){y.li=a;y.re=b}};x.w=w;set(x);if(neu)delete x.y;
+  if(!x.ok)e.rows.slice(A.k+1).forEach(y=>{if(y.ok||!!y.wu!=!!x.wu)return;if(w!=ow&&(y.w==null||y.w==ow))y.w=w;if(neu&&y.w==x.w&&(y.r==null||y.y)){set(y);y.y=1}});
   e.rows.forEach((y,k)=>{const c=$('#v'+k);if(c)c.textContent=val(y,e.bw)})}
 // Zum nächsten offenen Satz: erst in dieser Übung, dann in den folgenden, dann in den davor
 function next(){
@@ -336,13 +360,13 @@ function goalSheet(){
   const g=goal(exSel),e=S.act?.ex.find(x=>x.n==exSel)||S.plans.flatMap(p=>p.ex).find(x=>x.n==exSel),fx=(e?.t||[]).map((x,k)=>fix(e,k)),some=fx.some(Boolean),all=some&&fx.every(Boolean);
   $('#over').innerHTML=`<div class="sheet" data-a="shut"><div role="dialog" aria-label="Ziel ${esc(exSel)}" data-a="stay"><h1 style="font-size:28px">Ziel ${esc(exSel)}</h1><p class="mut" style="margin-top:8px">Steigere zuerst die Wiederholungen. ${all?'Schaffst du in zwei Trainings nacheinander mindestens eine mehr als im Plan':`Schaffst du in zwei Trainings nacheinander in allen Sätzen ${g.r}`}, trägt die App mehr Gewicht ein.</p><div class="two num" style="margin-top:20px">${all?`<div><label>Wiederholungen</label><p style="text-align:center;margin-top:12px">Wie im Plan: ${fx.join(', ')}</p></div>`:`<div><label>Wiederholungen<input readonly tabindex="-1" value="${low(g.r)}–${g.r}"></label><div class="pm"><button data-a="gr" data-v="-1" aria-label="Weniger">−</button><button data-a="gr" data-v="1" aria-label="Mehr">+</button></div></div>`}<div><label>Steigerung in kg<input readonly tabindex="-1" value="${kg(g.i)}"></label><div class="pm"><button data-a="gi" data-v="-1" aria-label="Kleinere Steigerung">−</button><button data-a="gi" data-v="1" aria-label="Größere Steigerung">+</button></div></div></div>${some&&!all?`<p class="mut sm" style="margin-top:12px">Für schwere oder feste Sätze reicht eine Wiederholung mehr als im Plan: ${fx.map((r,k)=>r?`Satz ${k+1} mit ${r+1}`:'').filter(Boolean).join(', ')}</p>`:''}<p class="mut sm" style="margin-top:12px">Gezählt werden saubere Wiederholungen, bei denen am Ende höchstens zwei weitere möglich wären. Ist der Gewichtssprung größer als 10 %, verlangt die App zwei Wiederholungen mehr.</p><p class="mut sm" style="margin-top:12px">Grundlage: ${SRC.map(([t,u])=>`<a href="${u}" target="_blank" rel="noopener" style="color:var(--ink)">${t}</a>`).join(', ')}</p><button class="go" data-a="shut">Fertig</button></div></div>`;$('.sheet>div').scrollTop=y}
 // Übungen, die heute den bisherigen Rekord übertreffen, die größte Steigerung zuerst
-const wins=()=>S.act.ex.map(e=>{const l=kind(e).filter(x=>x.ok),h=hist(e.n).flatMap(x=>x.sets);if(!l.length||!h.length)return;const t=top(l),b=top(h);return(t.w>b.w||(t.w==b.w&&t.r>b.r))&&{e,t,b,g:e1(e,t)/e1(e,b)}}).filter(Boolean).sort((a,b)=>b.g-a.g);
+const wins=()=>S.act.ex.filter(e=>!isEm(e.n)).map(e=>{const l=kind(e).filter(x=>x.ok),h=hist(e.n).flatMap(x=>x.sets);if(!l.length||!h.length)return;const t=top(l),b=top(h);return(t.w>b.w||(t.w==b.w&&t.r>b.r))&&{e,t,b,g:e1(e,t)/e1(e,b)}}).filter(Boolean).sort((a,b)=>b.g-a.g);
 function endSheet(){
-  const r=S.act.ex.flatMap(e=>e.rows),A=S.act,n=r.filter(x=>x.ok).length,nu=r.filter(x=>x.ok&&x.wu).length,no=r.length-n,min=Math.max(1,Math.round((Date.now()-A.t)/6e4)),W_=wins(),q=W_[0],v=q&&(q.t.w>0?[(q.e.bw?'+':'')+kg(q.t.w),'kg × '+q.t.r]:[q.t.r,q.e.u||'Wdh.']);
+  const r=S.act.ex.flatMap(e=>e.rows),A=S.act,n=r.filter(x=>x.ok).length,nu=r.filter(x=>x.ok&&x.wu).length,no=r.length-n,min=Math.max(1,Math.round((Date.now()-A.t)/6e4)),W_=wins(),q=W_[0],v=q&&(q.t.w>0?[(q.e.bw?'+':'')+kg(q.t.w),'kg × '+rr(q.t)]:[q.t.r,q.e.u||'Wdh.']);
   if(!n)return $('#over').innerHTML=`<div class="sheet"><div role="dialog" aria-label="Training beenden"><h1>Noch keine Sätze</h1><p class="mut" style="margin-top:6px">Es gibt nichts zu speichern.</p><button class="go" data-a="drop">Training verwerfen</button><button class="lnk" style="width:100%;margin-top:6px" data-a="shut">Weiter trainieren</button></div></div>`;
   $('#over').innerHTML=`<div class="fin"><div role="dialog" aria-label="Training beenden"><div class="ph" style="background-image:url(${photo(A.p)})"></div><div class="fd"></div><b>${esc(A.p)}, ${new Date(A.t).toLocaleDateString('de-DE',{day:'numeric',month:'long'})}</b>
   ${q?`<h2>Neuer Rekord, ${esc(q.e.n)}</h2><h1 class="num ${String(v[0]).length>4?'m':''}"><span data-n="${q.t.w>0?q.t.w:q.t.r}">${v[0]}</span><small>${esc(v[1])}</small></h1>`:`<h2></h2><h1 class="w">${esc(A.p)} ${no?'beenden':'geschafft'}</h1>`}
-  <div class="wl num">${W_.slice(1,4).map(w=>`<div class="wr"><span>${esc(w.e.n)}</span><span>${CUP}${w.t.w>0?`${W(w.t.w,w.e.bw)} × ${w.t.r}`:w.t.r+' '+esc(w.e.u||'Wdh.')}</span></div>`).join('')}<div class="fc"><span><span data-n="${min}">${min}</span> ${min==1?'Minute':'Minuten'}</span>${W_.length?`<span><span data-n="${W_.length}">${W_.length}</span> ${W_.length==1?'Rekord':'Rekorde'}</span>`:''}<span><span data-n="${n-nu}">${n-nu}</span> ${n-nu==1?'Satz':'Sätze'}${nu?` und ${nu} zum Aufwärmen`:''}</span></div></div>
+  <div class="wl num">${W_.slice(1,4).map(w=>`<div class="wr"><span>${esc(w.e.n)}</span><span>${CUP}${w.t.w>0?`${W(w.t.w,w.e.bw)} × ${rr(w.t)}`:w.t.r+' '+esc(w.e.u||'Wdh.')}</span></div>`).join('')}<div class="fc"><span><span data-n="${min}">${min}</span> ${min==1?'Minute':'Minuten'}</span>${W_.length?`<span><span data-n="${W_.length}">${W_.length}</span> ${W_.length==1?'Rekord':'Rekorde'}</span>`:''}<span><span data-n="${n-nu}">${n-nu}</span> ${n-nu==1?'Satz':'Sätze'}${nu?` und ${nu} zum Aufwärmen`:''}</span></div></div>
   ${no?`<p style="margin-top:12px">${no} offene ${no==1?'Satz wird':'Sätze werden'} nicht gespeichert.</p>`:''}<div class="row sp" style="margin-top:18px"><b>Wie war es?</b><span id="ft">${feel?FEEL[feel]:'1 schlecht, 5 stark'}</span></div><div class="feel">${[1,2,3,4,5].map(i=>`<button data-a="feel" data-v="${i}" class="${feel==i?'on':''}" aria-label="${FEEL[i]}">${i}</button>`).join('')}</div><input id="note" maxlength="140" placeholder="Notiz, nur wenn etwas anders war" aria-label="Notiz"><button class="go" data-a="fin">Training speichern</button><button class="lnk" style="width:100%;margin-top:4px" data-a="shut">Weiter trainieren</button></div></div>`;
   countUp()}
 // Zahlen zählen beim Öffnen hoch
@@ -350,7 +374,7 @@ function countUp(){
   if(matchMedia('(prefers-reduced-motion:reduce)').matches)return;
   const l=[...document.querySelectorAll('.fin [data-n]')].map(el=>({el,end:el.textContent,n:+el.dataset.n,p:/^\+/.test(el.textContent)?'+':''})),t0=performance.now();
   const go=t=>{const x=Math.min(1,Math.max(0,(t-t0)/900)),k=1-(1-x)**3;l.forEach(o=>{o.el.textContent=x<1?o.p+(o.n%1?kg(Math.round(o.n*k*2)/2):Math.round(o.n*k)):o.end});if(x<1&&l[0]?.el.isConnected)requestAnimationFrame(go)};requestAnimationFrame(go)}
-function pr(n,s,bw){toast('Neuer Rekord',`${n}: ${W(s.w,bw)} × ${s.r}`)}
+function pr(n,s,bw){toast('Neuer Rekord',`${n}: ${W(s.w,bw)} × ${rr(s)}`)}
 function toast(t,x){const d=document.createElement('div');d.className='pr';d.setAttribute('role','status');d.innerHTML=`<b>${esc(t)}</b><span>${esc(x)}</span>`;document.body.append(d);setTimeout(()=>d.remove(),3200)}
 const ask=k=>{if(sure==k){sure=null;return true}sure=k;return false};
 // Plan als Text: "# Tag", darunter je Zeile "Übung (Hinweis): Sätze". Sätze sind "3 Sätze", "3 Sätze 12x15" oder "+20x5, +16", das + steht für Zusatzgewicht. "80 x ab 6" ist ein Startwert
@@ -373,7 +397,7 @@ function merge(b,m,t){
   const want=n=>M.includes(n)?T.includes(n)||!B.includes(n):!B.includes(n),moved=T.filter(n=>B.includes(n)).join('\n')!=B.filter(n=>T.includes(n)).join('\n');
   const[lead,other]=moved?[T,M]:[M,T],out=lead.filter(want);
   other.forEach((n,i)=>{if(!want(n)||out.includes(n))return;const j=other.slice(0,i).findLast(x=>out.includes(x));out.splice(j==null?0:out.indexOf(j)+1,0,n)});
-  const ex=out.map(n=>{const x=get(t,n),y=get(b,n),e=get(m,n);if(!x)return e;if(!e)return x;if(y&&core(x)==core(y))return e;return{...x,...(e.c&&(!y||x.t?.length==y.t?.length)?{c:e.c}:{})}});
+  const ex=out.map(n=>{const x=get(t,n),y=get(b,n),e=get(m,n);if(!x)return e;if(!e)return x;if(y&&core(x)==core(y))return e;return{...x,...(e.c&&(!y||x.t?.length==y.t?.length)?{c:e.c}:{}),...(e.uni==null?{}:{uni:e.uni})}});
   const wu=t.wu!==b.wu?t.wu:m.wu;return{n:t.n,ex,...(wu===undefined?{}:{wu})}}
 // Neuen Plan übernehmen. Unveränderte Tage bleiben, wie sie sind, geänderte werden zusammengeführt. Eingefügter Text (all) ersetzt den Tag ganz. Trainings werden nie angefasst
 function usePlan(d,all){
@@ -389,12 +413,24 @@ async function openPlan(j,code){
   const key=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:b(j.s),iterations:j.n},k,{name:'AES-GCM',length:256},false,['decrypt']);
   return new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b(j.i)},key,b(j.d)))}
 // Im verschlüsselten Plan kann eine Zeile "Sicherung: Link" stehen. Damit verbindet sich die App selbst mit dem Google Sheet
-async function readPlan(j,c){let u='';const t=(await openPlan(j,c)).replace(/^Sicherung:\s*(\S+)\s*$/m,(_,x)=>{if(SHEET.test(x))u=x;return''});return{d:parsePlan(t),u}}
+async function readPlan(j,c){let u='';const t=(await openPlan(j,c)).replace(/^Sicherung:\s*(\S+)\s*$/m,(_,x)=>{if(SHEET.test(x))u=x;return''});const nt=[],p=t.replace(/^Nachtrag (\d{4}-\d\d-\d\d) nach (.+?): (.+?) (\d+) Runden x (\d+)\s*$/gm,(k,d,a,n,c,r)=>{nt.push({k:k.trim(),d,a,n,c:+c,r:+r});return''});return{d:parsePlan(p),u,nt}}
+// Fehlende Übung in einem schon gespeicherten oder noch offenen Training ergänzen. Der Nachtrag wartet, bis es dieses Training auf dem Gerät gibt, und kommt nur einmal
+const iso=d=>{d=new Date(d);return`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
+function addLate(nt){
+  if(nt)S.np=nt.filter(x=>!S.nd?.includes(x.k));if(!S.np?.length)return;
+  S.np=S.np.filter(x=>{
+    const l=[...S.sessions.filter(s=>!s.demo),...(S.act?[S.act]:[])].filter(s=>iso(s.d||s.t)==x.d),s=l.find(s=>s.ex.some(e=>e.n==x.n))||l.find(s=>s.ex.some(e=>e.n==x.a))||l[0];if(!s)return true;
+    if(!s.ex.some(e=>e.n==x.n)){
+      const sets=Array.from({length:x.c},()=>({w:0,r:x.r})),j=s.ex.findIndex(e=>e.n==x.a)+1||s.ex.length,live=s==S.act;if(live)read();
+      s.ex.splice(j,0,live?{...E(x.n,2.5,1),wu:false,rows:sets.map(q=>({...q,ok:1}))}:{n:x.n,bw:true,sets});if(live){if(s.i>=j)s.i++}else delete s.up;
+      if(!$('#over').innerHTML&&!/INPUT|TEXTAREA/.test(document.activeElement?.tagName))draw(1);toast('Nachgetragen',`${x.n}, ${nice(s.d||s.t)}`)}
+    (S.nd??=[]).push(x.k);return false});
+  save();sync()}
 async function autoSheet(u){if(!u||S.url)return;S.url=u;try{await pull();S.pd=1;save();await sync()}catch(e){S.url='';delete S.pv;save()}}
 let looking=false;
 async function newPlan(){
   if(!S.pc||looking||!navigator.onLine)return;looking=true;
-  try{const j=await planFile(),c=S.pc;if(j.v>(S.pv||0)){const{d,u}=await readPlan(j,c);if(S.pc==c){S.pv=j.v;const ch=usePlan(d);save();if(ch){if(tab!='work'&&!$('#over').innerHTML&&!/INPUT|TEXTAREA/.test(document.activeElement?.tagName))draw(1);toast('Plan aktualisiert','Gilt ab dem nächsten Training')}await autoSheet(u)}}}catch(e){}
+  try{const j=await planFile(),c=S.pc;if(j.v>(S.pv||0)){const{d,u,nt}=await readPlan(j,c);if(S.pc==c){S.pv=j.v;const ch=usePlan(d);save();if(ch){if(tab!='work'&&!$('#over').innerHTML&&!/INPUT|TEXTAREA/.test(document.activeElement?.tagName))draw(1);toast('Plan aktualisiert','Gilt ab dem nächsten Training')}addLate(nt);await autoSheet(u);addLate()}}}catch(e){}
   looking=false}
 const DO={
 ptext(){$('#over').innerHTML=`<div class="sheet"><div role="dialog" aria-label="Plan einfügen"><h1>Plan einfügen</h1><p class="mut sm" style="margin-top:8px">Tage mit gleichem Namen werden ersetzt. Deine gespeicherten Trainings bleiben erhalten.</p><textarea id="pt" rows="9" style="margin-top:14px" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Plan als Text" placeholder="# Pull\nKlimmzüge: +10x8, +5x8\nRudern: 3 Sätze"></textarea><p class="sm" id="pe" role="alert" style="color:var(--rec);margin-top:8px"></p><button class="go" style="margin-top:10px" data-a="pset">Plan übernehmen</button><button class="lnk" style="width:100%;margin-top:6px" data-a="shut">Abbrechen</button></div></div>`;$('#pt').focus()},
@@ -404,48 +440,61 @@ pcode(){$('#over').innerHTML=`<div class="sheet"><div role="dialog" aria-label="
 async plink(){
   const c=$('#pc').value.toUpperCase().replace(/O/g,'0').replace(/[IL]/g,'1').replace(/[^0-9A-Z]/g,''),say=t=>{const e=$('#pe');if(e)e.textContent=t};if(!c)return;say('Einen Moment');
   let j;try{j=await planFile()}catch(e){return say('Keine Verbindung. Der Code braucht einmal Internet.')}
-  let d,u;try{({d,u}=await readPlan(j,c))}catch(e){return say('Der Code passt nicht. Kopiere ihn noch einmal vollständig.')}
-  S.pc=c;S.pv=j.v;usePlan(d);$('#over').innerHTML='';draw();await autoSheet(u);draw(1)},
+  let d,u,nt;try{({d,u,nt}=await readPlan(j,c))}catch(e){return say('Der Code passt nicht. Kopiere ihn noch einmal vollständig.')}
+  S.pc=c;S.pv=j.v;usePlan(d);$('#over').innerHTML='';draw();addLate(nt);await autoSheet(u);addLate();draw(1)},
 pcut(){if(ask('pcut')){delete S.pc;delete S.pv;delete S.pl}draw(1)},
 palt(){if(ask('palt')){[S.plans,S.alt]=[S.alt,S.plans];S.pd=1;pick=null}draw(1)},
 tab(v){sure=null;tab=v;draw()},pick(v){pick=+v;draw(1)},ex(v){sure=null;exSel=v;detail()},async nopic(){if(ask('pic')){try{await setPic(exSel)}catch(e){}draw(1)}detail()},met(v){const y=$('.sheet>div').scrollTop;met=v;detail();$('.sheet>div').scrollTop=y},stay(){},
-start(v){const p=S.plans[+v];if(!p.ex.length){tab='plan';return draw()}S.act={p:p.n,t:Date.now(),i:0,k:0,ex:p.ex.map((e,i)=>{const x={...e,wu:!i&&warm(p)};x.rows=build(x);return x})};tab='work';draw()},
+start(v){const p=S.plans[+v];if(!p.ex.length){tab='plan';return draw()}S.act={p:p.n,t:Date.now(),i:0,k:0,ex:p.ex.map((e,i)=>{const x={...e,wu:!i&&warm(p)&&!isEm(e.n)};x.rows=build(x);return x})};tab='work';draw()},
 resume(){tab='work';draw();show()},back(){read();tab='home';draw()},
 goto(v){read();const A=S.act;if(A.i==v)A.i=-1;else{A.i=+v;A.k=A.ex[A.i].rows.findIndex(x=>!x.ok)}draw(1);show()},
 at(v){read();[S.act.i,S.act.k]=v.split(',').map(Number);draw(1)},next(){read();next();draw(1);show()},
-w(v){read();const A=S.act,e=A.ex[A.i],x=e.rows[A.k];put(x.w==null?20:Math.max(0,Math.round((x.w+v*e.step)*100)/100),x.r);$('#iw').value=kg(x.w);fit();save()},
-r(v){read();const A=S.act,x=A.ex[A.i].rows[A.k];put(x.w,x.r?Math.max(1,x.r+ +v):8);$('#ir').value=x.r;fit();save()},
+w(v){read();const A=S.act,e=A.ex[A.i],x=e.rows[A.k];{const nw=x.w==null?20:Math.max(0,Math.round((x.w+v*e.step)*100)/100);uni(e)?put(nw,x.li??x.r,x.re??x.r):put(nw,x.r)}$('#iw').value=kg(x.w);fit();save()},
+r(v,q){read();const A=S.act,e=A.ex[A.i],x=e.rows[A.k],plus=n=>n?Math.max(1,n+ +v):8;
+  if(uni(e)){const l=x.li??x.r,r=x.re??x.r;q?put(x.w,l,plus(r)):put(x.w,plus(l),r);$('#ir').value=x.li||'';$('#ir2').value=x.re||''}else{put(x.w,plus(x.r));$('#ir').value=x.r}fit();save()},
+q(v){DO.r(v,1)},
+en(v){const A=S.act,l=A.ex[A.i].rows;v>0?l.length<60&&l.push({...(l.at(-1)||{w:0,r:6})}):l.length>1&&l.pop();draw(1)},
+er(v){S.act.ex[S.act.i].rows.forEach(x=>x.r=x.r?Math.max(1,x.r+ +v):6);draw(1)},
+eg(v){S.act.ex[S.act.i].rows.forEach(x=>x.w=Math.max(0,(x.w||0)+v*2.5));draw(1)},
+ego(){const A=S.act,e=A.ex[A.i];e.rows.forEach(x=>{x.r||=6;x.w||=0});A.rest=null;A.em={n:e.n,s:Date.now(),k:0};draw(1);show()},
+eall(){const A=S.act;A.ex[A.i].rows.forEach(x=>{x.r||=6;x.w||=0;x.ok=1});next();draw(1);show()},
+estop(){emEnd();const A=S.act;A.k=A.ex[A.i]?.rows.findIndex(x=>!x.ok)??-1;draw(1)},edone(){emEnd(1);draw(1);show()},
 ok(v){
   if(Date.now()-tapped<350)return;read();const A=S.act,[i,k]=v.split(',').map(Number),e=A.ex[i],x=e.rows[k];
   if(x.ok){delete x.ok;A.i=i;A.k=k;A.rest=null;return draw(1)}
-  if(x.w==null||!x.r){A.i=i;A.k=k;draw(1);return $(x.w==null?'#iw':'#ir').focus()}
+  if(x.w==null||!x.r){A.i=i;A.k=k;draw(1);return $(x.w==null?'#iw':uni(e)&&x.li?'#ir2':'#ir').focus()}
   tapped=Date.now();
-  if(!x.wu){const all=[...hist(e.n).flatMap(h=>h.sets),...kind(e).filter(y=>y.ok)];if(beats(x,all))pr(e.n,x,e.bw)}
-  x.ok=1;popped=v;const key=x.wu?'*wu':e.n;next();A.rest=A.k<0?null:{s:Date.now(),d:rest(key),key};draw(1);popped='';show()},
+  if(!x.wu&&!isEm(e.n)){const all=[...hist(e.n).flatMap(h=>h.sets),...kind(e).filter(y=>y.ok)];if(beats(x,all))pr(e.n,x,e.bw)}
+  x.ok=1;popped=v;const key=x.wu?'*wu':e.n;next();A.rest=A.k<0||isEm(e.n)?null:{s:Date.now(),d:rest(key),key};draw(1);popped='';show()},
 rs(v){const R=S.act.rest;R.d=Math.min(600,Math.max(15,R.d+ +v));(S.rest??={})[R.key]=R.d;tick();save()},rx(){S.act.rest=null;read();draw(1)},
-same(){read();const A=S.act;A.ex[A.i].rows.forEach(x=>{if(x.up&&!x.ok){[x.w,x.r]=x.up;delete x.up}});draw(1)},
+same(){read();const A=S.act;A.ex[A.i].rows.forEach(x=>{if(x.up&&!x.ok){const[w,r,li,re]=x.up;x.w=w;x.r=r;delete x.li;delete x.re;Object.assign(x,sides(A.ex[A.i],{r,li,re}));delete x.up}});draw(1)},
 goal(v){exSel=v;goalSheet()},
 gr(v){const g=goal(exSel);(S.z??={})[exSel]={r:Math.min(50,Math.max(1,g.r+ +v)),i:g.i};S.pd=1;save();goalSheet()},
 gi(v){const g=goal(exSel),L=[.5,1,1.25,2,2.5,4,5,10],k=L.indexOf(g.i);(S.z??={})[exSel]={r:g.r,i:L[Math.min(L.length-1,Math.max(0,k+ +v))]};S.pd=1;save();goalSheet()},
 mute(){read();S.mute=!S.mute;if(!S.mute){arm();setTimeout(beep,150)}draw(1)},
-adds(v){read();const A=S.act,e=A.ex[A.i],wu=v=='1',l=kind(e,wu),p=l[l.length-1],x={w:p?p.w:e.bw?0:null,r:p?p.r:null,...(wu?{wu:1}:{})},k=wu?l.length:e.rows.length;e.rows.splice(k,0,x);A.k=k;draw(1)},
+adds(v){read();const A=S.act,e=A.ex[A.i],wu=v=='1',l=kind(e,wu),p=l[l.length-1],x={w:p?p.w:e.bw?0:null,r:p?p.r:null,...(p?sides(e,p):{}),...(wu?{wu:1}:{})},k=wu?l.length:e.rows.length;e.rows.splice(k,0,x);A.k=k;draw(1)},
 dels(){const A=S.act;A.ex[A.i].rows.splice(A.k,1);A.k=A.ex[A.i].rows.findIndex(x=>!x.ok);draw(1)},
 addx(){read();pk={};pickSheet()},lswap(){read();pk={k:S.act.i};pickSheet()},newx(v){pk={i:+v};pickSheet()},swap(){pk={i:ed[0],k:ed[1]};pickSheet()},
-take(n){
-  const l=inList(),x=mk(n),A=S.act;if(l.some(e=>e.n==n))return;
-  if(pk.i!=null){if(pk.k==null)l.push(x);else l[pk.k]={...x,c:nsets(l[pk.k])};S.pd=1;$('#over').innerHTML='';return draw(1)}
-  x.wu=false;x.rows=build(x);
+emn(){emS={n:'',r:6,c:10};emSheet()},ec(v){emS.n=$('#en').value;emS.c=Math.min(60,Math.max(1,emS.c+ +v));emSheet()},ep(v){emS.n=$('#en').value;emS.r=Math.min(100,Math.max(1,emS.r+ +v));emSheet()},ens(v){emS.n=v;emSheet()},
+eadd(){const n='EMOM '+$('#en').value.trim().replace(/^em[ou]m\s*/i,'').slice(0,34),l=inList(),t=Array.from({length:emS.c},()=>({w:0,r:emS.r}));if(n.length<6)return $('#en').focus();if(l.some(e=>e.n==n))return $('#ee').textContent='Das ist heute schon dabei.';
+  DO.take(n,{...E(n,2.5,1),t,...(pk.i==null?{}:{at:Date.now()})},t)},
+take(n,own,rows){
+  const l=inList(),x=own||mk(n),A=S.act;if(l.some(e=>e.n==n))return;
+  if(pk.i!=null){if(pk.k==null)l.push(x);else l[pk.k]=isEm(n)||isEm(l[pk.k].n)?x:{...x,c:nsets(l[pk.k])};S.pd=1;$('#over').innerHTML='';return draw(1)}
+  x.wu=false;x.rows=rows?rows.map(y=>({...y})):build(x);
   if(pk.k==null){l.push(x);A.i=l.length-1}
-  else{const o=l[pk.k],d=o.rows.filter(y=>y.ok);if(d.length){o.rows=d;l.splice(pk.k+1,0,x);A.i=pk.k+1}else{if(o.wu){x.wu=true;x.rows=build(x)}l[pk.k]=x;A.i=pk.k}}
+  else{const o=l[pk.k],d=o.rows.filter(y=>y.ok);if(d.length){o.rows=d;l.splice(pk.k+1,0,x);A.i=pk.k+1}else{if(o.wu&&!isEm(n)){x.wu=true;x.rows=build(x)}l[pk.k]=x;A.i=pk.k}}
   A.k=x.rows.findIndex(y=>!y.ok);$('#over').innerHTML='';draw(1);show()},
 ed(v){sure=null;ed=v.split(',').map(Number);edSheet()},
-xs(v){const e=S.plans[ed[0]].ex[ed[1]];e.c=Math.min(12,Math.max(1,nsets(e)+ +v));draw(1);edSheet()},
+xr(v){const e=S.plans[ed[0]].ex[ed[1]],l=build({...e,wu:false}),r=l[0]?.r;e.t=l.map(x=>({w:x.w||0,r:r?Math.max(1,r+ +v):6}));e.at=Date.now();draw(1);edSheet()},
+xu(){const e=S.plans[ed[0]].ex[ed[1]];e.uni=!uni(e);draw(1);edSheet()},
+xs(v){const e=S.plans[ed[0]].ex[ed[1]];e.c=Math.min(isEm(e.n)?60:12,Math.max(1,nsets(e)+ +v));draw(1);edSheet()},
 xb(){const e=S.plans[ed[0]].ex[ed[1]];e.bw=!e.bw;draw(1);edSheet()},
 sr(v){const j=v.lastIndexOf(','),k=v.slice(0,j);(S.rest??={})[k]=Math.min(600,Math.max(15,rest(k)+15*v.slice(j+1)));draw(1);if($('.sheet'))edSheet()},
 ss(v){S.sets=Math.min(12,Math.max(1,(S.sets||3)+ +v));draw(1)},
 rclr(){if(ask('rclr'))S.rest=Object.fromEntries(Object.entries(S.rest).filter(([k])=>k[0]=='*'));draw(1)},
 end(){read();feel=0;endSheet()},shut(){$('#over').innerHTML=''},feel(v){feel=+v;document.querySelectorAll('.feel button').forEach((b,i)=>b.classList.toggle('on',i+1==feel));$('#ft').textContent=FEEL[feel]},
-fin(){const A=S.act;setTimeout(sync,50);S.sessions.push({id:Date.now(),d:A.t,p:A.p,feel,note:$('#note').value.trim(),min:Math.max(1,Math.round((Date.now()-A.t)/6e4)),ex:A.ex.map(e=>({n:e.n,bw:e.bw,sets:e.rows.filter(x=>x.ok).map(x=>({w:x.w,r:x.r,...(x.wu?{wu:1}:{})}))})).filter(e=>e.sets.length)});S.act=null;pick=null;$('#over').innerHTML='';tab='log';draw();const d=$('details');if(d)d.open=true},
+fin(){const A=S.act;setTimeout(sync,50);S.sessions.push({id:Date.now(),d:A.t,p:A.p,feel,note:$('#note').value.trim(),min:Math.max(1,Math.round((Date.now()-A.t)/6e4)),ex:A.ex.map(e=>({n:e.n,bw:e.bw,sets:e.rows.filter(x=>x.ok).map(x=>({w:x.w,r:x.r,...sides(e,x),...(x.wu?{wu:1}:{})}))})).filter(e=>e.sets.length)});S.act=null;pick=null;$('#over').innerHTML='';tab='log';draw();const d=$('details');if(d)d.open=true},
 drop(){S.act=null;$('#over').innerHTML='';tab='home';draw()},
 delw(v){const o=ask(+v);if(o){const x=S.sessions.find(s=>s.id==v);if(x&&x.up)S.del.push(x.id);S.sessions=S.sessions.filter(s=>s.id!=v);setTimeout(sync,50)}const i=[...document.querySelectorAll('details')].map(d=>d.open);draw(1);if(!o)document.querySelectorAll('details').forEach((d,k)=>d.open=i[k])},
 wu(v){const p=S.plans[v];p.wu=!warm(p);draw(1)},up(v){const[i,k]=ed,j=k+ +v,x=S.plans[i].ex;if(!x[j])return;[x[j],x[k]]=[x[k],x[j]];ed=[i,j];draw(1);edSheet()},delx(){if(!ask('x'))return edSheet();S.plans[ed[0]].ex.splice(ed[1],1);$('#over').innerHTML='';draw(1)},
@@ -455,15 +504,15 @@ async join(){const u=$('#su').value.trim();if(!SHEET.test(u)&&!/^http:\/\/localh
 async exp(){const f=new File([JSON.stringify({plans:S.plans,sessions:S.sessions,z:S.z,rest:S.rest,sets:S.sets,pics:PICS})],'gym-log-backup.json',{type:'application/json'});if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]})}catch(e){}}else{const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click()}}
 };
 // Ein schon offenes Fenster wird neu gezeichnet, ohne noch einmal hochzufahren (Klasse on)
-document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b){if(S.act)arm();$('#over').classList.toggle('on',!!$('#over').innerHTML);DO[b.dataset.a](b.dataset.v);awake();if(/^(wu|up|delx|newp|delp|xs|xb)$/.test(b.dataset.a)){S.pd=1;save()}}});
-document.addEventListener('focusin',e=>{if(/^i[wr]$/.test(e.target.id))e.target.select()});
-document.addEventListener('input',e=>{if(e.target.id=='ps')pickList();if(/^i[wr]$/.test(e.target.id)){read();fit();save()}});
-document.addEventListener('keydown',e=>{if(e.key!='Enter')return;const id=e.target.id;if(id=='ps')$('#pl .pk')?.click();else if(id=='np')DO.newp();else if(/^i[wr]$/.test(id))e.target.blur()});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b){if(S.act)arm();$('#over').classList.toggle('on',!!$('#over').innerHTML);DO[b.dataset.a](b.dataset.v);awake();if(/^(wu|up|delx|newp|delp|xs|xb|xr|xu)$/.test(b.dataset.a)){S.pd=1;save()}}});
+document.addEventListener('focusin',e=>{if(/^i[wr]2?$/.test(e.target.id))e.target.select()});
+document.addEventListener('input',e=>{if(e.target.id=='ps')pickList();if(/^i[wr]2?$/.test(e.target.id)){read();fit();save()}});
+document.addEventListener('keydown',e=>{if(e.key!='Enter')return;const id=e.target.id;if(id=='ps')$('#pl .pk')?.click();else if(id=='np')DO.newp();else if(/^i[wr]2?$/.test(id))e.target.blur()});
 let lastW=innerWidth;addEventListener('resize',()=>{if(innerWidth!=lastW){lastW=innerWidth;chart()}});
 document.addEventListener('change',async e=>{if(e.target.id!='own'||!e.target.files[0])return;const n=exSel;try{await setPic(n,await shrink(e.target.files[0]));draw(1);if($('.sheet')&&exSel==n)detail()}catch(x){toast('Bild nicht gespeichert','Versuche es mit einem anderen Bild')}});
 document.addEventListener('change',async e=>{if(e.target.id!='imp')return;try{const j=JSON.parse(await e.target.files[0].text());if(!Array.isArray(j.sessions)||!Array.isArray(j.plans))throw 0;const have=new Set(S.sessions.map(s=>s.id)),neu=j.sessions.filter(s=>!have.has(s.id));if(!S.sessions.length)S.plans=j.plans;S.z={...j.z,...S.z};S.rest={...j.rest,...S.rest};S.sets??=j.sets;S.sessions.push(...neu.map(({up,...s})=>s));S.pd=1;for(const[n,d]of Object.entries(j.pics||{}))if(okPic(d)&&!PICS[n])try{await setPic(n,d)}catch(x){}msg=neu.length+' Trainings geladen.'}catch(x){msg='Diese Datei ist kein Gym-Log-Backup.'}draw(1);sync()});
 addEventListener('online',()=>{sync();newPlan()});document.addEventListener('visibilitychange',()=>{awake();if(!document.hidden){sync();newPlan()}});
-if(S.act)tab='work';draw();sync();newPlan();loadPics().then(()=>{if(Object.keys(PICS).length&&!$('#over').innerHTML)draw(1)}).catch(()=>{});
+if(S.act)tab='work';draw();addLate();sync();newPlan();loadPics().then(()=>{if(Object.keys(PICS).length&&!$('#over').innerHTML)draw(1)}).catch(()=>{});
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{ready=true;status()}).catch(()=>{});
 navigator.storage?.persist?.().catch(()=>{});
 }
